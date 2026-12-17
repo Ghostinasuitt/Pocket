@@ -45,7 +45,7 @@ const ask = (title, label, val = '', multi = false) => new Promise(res => {
 const yes = (title, text, ok = 'OK') => new Promise(res => modal(`<h2>${esc(title)}</h2><p>${esc(text)}</p><div class="row sp"><button class="btn" data-a="no">Cancel</button><button class="btn primary" data-a="ok">${esc(ok)}</button></div>`,
   (s, close) => { s.onclick = e => { const a = e.target.dataset.a; if (a) { close(); res(a === 'ok'); } }; }));
 function setBar(title, back) {
-  $('#ttl').textContent = title; const b = $('#back'); b.hidden = !back; document.body.classList.toggle('sub', !!back);
+  const hb = document.getElementById('hlbar'); if (hb) hb.remove(); const sb = document.getElementById('selbar'); if (sb) sb.remove(); if (S.selFn) { document.removeEventListener('selectionchange', S.selFn); S.selFn = null; } $('#ttl').textContent = title; const b = $('#back'); b.hidden = !back; document.body.classList.toggle('sub', !!back);
   $('#barx').innerHTML = !back && S.tab !== 'settings' ? '<button class="ib flat" id="gear" aria-label="More"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>' : '';
   const g = $('#gear'); if (g) g.onclick = () => show('settings');
 }
@@ -69,14 +69,29 @@ async function elFetch(v, text) {
   if (!r.ok) { let m = ''; try { const j = await r.json(); m = (j.detail && (j.detail.message || j.detail)) || ''; } catch (e) { } const e = new Error(r.status === 401 ? 'ElevenLabs did not accept the key. Check it in More → Voice.' : r.status === 402 || r.status === 429 ? 'ElevenLabs says you are out of credits or going too fast. Using the phone voice.' : 'ElevenLabs problem (' + r.status + '). ' + (typeof m === 'string' ? m : '')); e.code = r.status; throw e; }
   return URL.createObjectURL(await r.blob());
 }
+const SAYV = /\b(?:said|says|asked|asks|replied|replies|whispered|whispers|shouted|growled|snapped|muttered|answered|cried|called|yelled|murmured|sighed|laughed|hissed|rasped|added|continued|demanded|warned|breathed|spat|barked|offered|began|insisted)\b/i;
+function voiceSegs(text, narr, cast) {
+  const T = String(text), re = /[“"][^”"]{1,900}[”"]/g, out = []; let last = 0, lastV = null, prevV = null, m;
+  const near = (s, fromEnd) => { if (!SAYV.test(s)) return null; let best = null, bd = 1e9; (cast || []).forEach(c => { c.re.lastIndex = 0; let x; while ((x = c.re.exec(s))) { const nm = x[1], pos = x.index + x[0].length - nm.length, d = fromEnd ? s.length - (pos + nm.length) : pos; if (d < bd) { bd = d; best = c; } } }); return best; };
+  const push = (t, id) => { if (!t.trim()) return; const p = out[out.length - 1]; if (p && p.id === id) p.t += t; else out.push({ t, id }); };
+  while ((m = re.exec(T))) {
+    push(T.slice(last, m.index), narr);
+    const a = m.index, b = a + m[0].length, hasCast = cast && cast.length;
+    const c = hasCast ? (near(T.slice(b, b + 90).split(/[.!?“"]/)[0], false) || near(T.slice(Math.max(0, a - 90), a).split(/[.!?”"]/).pop(), true)) : null;
+    let id; if (c) id = c.id; else if (lastV && prevV && prevV !== lastV) id = prevV; else id = lastV || narr;
+    if (id !== lastV && id !== narr) { prevV = lastV; lastV = id; } else if (id === lastV) { /* same speaker */ } push(m[0], id); last = b;
+  }
+  push(T.slice(last), narr); return out.length ? out : [{ t: T, id: narr }];
+}
+async function castFor(w) { const list = await all('assets'), ps = charParts(list), ids = new Set(w.links || []); return list.filter(a => a.tts && a.type === 'character' && (ids.has(a.id) || usageFor(a, [w], ps).length)).map(a => ({ id: a.tts, re: mentionRe(a, ps) })).filter(x => x.re); }
 async function speakEleven(text, v) {
   const run = ++EL.run; S.speaking = true; const b = $('#spk'); if (b) b.textContent = '⏹ Stop'; const rb = $('#rs'); if (rb) rb.textContent = '⏹';
   if (!EL.a) EL.a = new Audio(); const a = EL.a; a.src = SILENT; try { a.play().catch(() => { }); } catch (e) { }
-  const ch = elChunks(text); let nxt = elFetch(v, ch[0]);
+  const ch = voiceSegs(text, v.id, S.cast).flatMap(g => elChunks(g.t).map(t => ({ t, id: g.id }))), vf = i => elFetch(Object.assign({}, v, { id: ch[i].id }), ch[i].t); let nxt = vf(0);
   for (let i = 0; i < ch.length; i++) {
-    let url; try { url = await nxt; } catch (e) { if (run === EL.run) { stopSpeak(); toast(e.message, true); if (e.code !== 401) deviceSpeak(ch.slice(i).join(' ')); } return; }
+    let url; try { url = await nxt; } catch (e) { if (run === EL.run) { stopSpeak(); toast(e.message, true); if (e.code !== 401) deviceSpeak(ch.slice(i).map(x => x.t).join(' ')); } return; }
     if (run !== EL.run) { URL.revokeObjectURL(url); return; }
-    if (i + 1 < ch.length) nxt = elFetch(v, ch[i + 1]); nxt.catch(() => { });
+    if (i + 1 < ch.length) nxt = vf(i + 1); nxt.catch(() => { });
     a.src = url; a.playbackRate = 1;
     await new Promise(res => { a.onended = res; a.onerror = res; a.play().catch(res); });
     URL.revokeObjectURL(url); if (run !== EL.run) return;
@@ -126,7 +141,7 @@ async function newStory() {
 async function vStories() {
   setBar('Stories'); const every = sortNew(await all('works')), f = S.sfilter || 'all';
   const ws = every.filter(w => f === 'all' || (f === 'done' ? w.status === 'complete' : w.status !== 'complete'));
-  let h = every.length ? `<div class="chips">${[['all', 'All'], ['draft', 'Drafts'], ['done', 'Complete']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-sf="${k}">${l}</button>`).join('')}</div>` : '';
+  let h = every.length ? `<div class="chips">${[['all', 'All'], ['draft', 'Drafts'], ['done', 'Complete']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-sf="${k}">${l}</button>`).join('')}<button class="chip" id="srch2">🔎 Search</button></div>` : '';
   h += await goalCardHtml();
   const rs = f === 'all' ? await kget('resume', null) : null, rw = rs && every.find(x => x.id === rs.w), rc = rw && rw.chapters.find(x => x.id === rs.c);
   if (rc) h += `<div class="cont tap" id="cont"><div class="rcov${covCls(rw)}" style="${covBg(rw)}">${covLetter(rw)}</div><div class="meta"><div class="k">Continue ${rs.rd ? 'reading' : 'writing'}</div><div class="t">${esc(rw.title)}</div><div class="m">${esc(rc.title)} · ${Math.round((rs.r || 0) * 100)}%</div></div><span class="play">▶</span></div>`;
@@ -141,13 +156,14 @@ async function vStories() {
   $('#view').innerHTML = h;
   $$('[data-w],[data-wc]').forEach(c => c.onclick = () => nav(() => vWork(c.dataset.w || c.dataset.wc)));
   $$('[data-sf]').forEach(b => b.onclick = () => { S.sfilter = b.dataset.sf; vStories(); });
+  if ($('#srch2')) $('#srch2').onclick = searchSheet;
   $('#goal').onclick = goalSheet; if ($('#cont')) $('#cont').onclick = () => openResume(rs); if ($('#bkgo')) $('#bkgo').onclick = backupSheet;
   $('#sur').onclick = surprise; $('#newst').onclick = newStory; if ($('#newst2')) $('#newst2').onclick = newStory;
 }
 async function vWork(id) {
   const w = await get('works', id); if (!w) return pop(); setBar(w.title, true); S.cur = null;
   $('#view').innerHTML = w.chapters.map((c, i) => `<div class="lrow tap" data-c="${c.id}"><div class="num">${i + 1}</div><div class="meta"><div class="t">${esc(c.title)}</div><div class="m">${c.summary ? esc(c.summary) : words(c.text).toLocaleString() + ' words' + (c.text ? '' : ' · empty')}</div></div>${CHEV}</div>`).join('')
-    + `<div class="row"><button class="btn" id="addc">＋ Chapter</button><button class="btn" id="nud">💡 3 nudges</button><button class="btn" id="ren">Rename</button><button class="btn" id="sty">🎨 Style</button><button class="btn" id="bib">📝 Story notes</button><button class="btn" id="lst">📚 Learned style</button><button class="btn" id="cvr">🖼️ Cover</button><button class="btn" id="rca">📝 Recap all</button><button class="btn" id="exp">⬇️ Export</button></div><p class="mut">“Nudges” are quick craft prompts that work offline. For ideas written by your laptop’s AI, use <b>Ask the laptop</b> in a chapter.</p>`;
+    + `<div class="row"><button class="btn" id="addc">＋ Chapter</button><button class="btn" id="nud">💡 3 nudges</button><button class="btn" id="ren">Rename</button><button class="btn" id="sty">🎨 Style</button><button class="btn" id="bib">📝 Story notes</button><button class="btn" id="lst">📚 Learned style</button><button class="btn" id="wa">🧩 Assets</button><button class="btn" id="thr">🧵 Threads</button><button class="btn" id="otl">🗺️ Outline</button><button class="btn" id="bmk">🔖 Bookmarks</button><button class="btn" id="cvr">🖼️ Cover</button><button class="btn" id="rca">📝 Recap all</button><button class="btn" id="exp">⬇️ Export</button></div><p class="mut">“Nudges” are quick craft prompts that work offline. For ideas written by your laptop’s AI, use <b>Ask the laptop</b> in a chapter.</p>`;
   $$('[data-c]').forEach(c => c.onclick = () => nav(() => vChapter(id, c.dataset.c)));
   $('#addc').onclick = async () => { w.chapters.push({ id: uid(), title: 'Chapter ' + (w.chapters.length + 1), beat: '', text: '', summary: '', status: 'outline', updated: now() }); await saveWork(w); vWork(id); };
   $('#ren').onclick = async () => { const t = await ask('Rename story', 'Title', w.title); if (t) { w.title = t.slice(0, 200); await saveWork(w); vWork(id); } };
@@ -156,6 +172,7 @@ async function vWork(id) {
   $('#lst').onclick = async () => { const st = await kget('styles', []);
     modal(`<h2>📚 Learned style</h2><p class="mut">${st.length ? 'Pick the style this story should follow.' : 'No styles yet. Add a book in More, then Style Lab.'}</p><div class="card tap" data-ls="">None${w.style_id ? '' : ' ✓'}</div>` + st.map(s => `<div class="card tap" data-ls="${s.id}"><h3>${esc(s.name)}${w.style_id === s.id ? ' ✓' : ''}</h3><div class="mut">${esc(s.guide.slice(0, 110))}…</div></div>`).join('') + '<button class="btn" data-a="x">Close</button>',
       (sh, close) => { sh.onclick = async e => { const c = e.target.closest('[data-ls]'); if (c) { w.style_id = c.dataset.ls || ''; await saveWork(w); close(); toast(w.style_id ? 'Style set' : 'Style cleared'); vWork(id); } else if (e.target.dataset.a) close(); }; }); };
+  $('#wa').onclick = () => assetsSheet(w); $('#thr').onclick = () => threadsSheet(w); $('#otl').onclick = () => outlineSheet(w); $('#bmk').onclick = () => bookmarksSheet(w);
   $('#cvr').onclick = () => coverSheet(w); $('#rca').onclick = () => recapAll(w); $('#exp').onclick = () => exportSheet(w);
   $('#bib').onclick = async () => { const t = await ask('Story notes', 'Who is in it, where it is set, what must stay true. The AI reads this every time.', w.bible || w.request || '', true); if (t) { w.bible = t.slice(0, 4000); await saveWork(w); toast('Saved'); } };
 }
@@ -180,8 +197,9 @@ async function vChapter(wid, cid, edit) {
     $('#fm').onclick = () => { S.size = Math.max(13, S.size - 1); kset('size', S.size); applyType(); }; $('#fp').onclick = () => { S.size = Math.min(34, S.size + 1); kset('size', S.size); applyType(); };
     $('#aa').onclick = () => prefSheet({}); $('#rm').onclick = () => openReader(w, w.chapters.indexOf(c), 0); $('#ck').onclick = () => checkSheet(w, c); $('#rc').onclick = () => recapSheet(w, c);
     if (pr) requestAnimationFrame(() => { const v = $('#view'), m = v.scrollHeight - v.clientHeight; v.scrollTop = pr * m; });
+    if (S.pendHit) { const q = S.pendHit; S.pendHit = null; setTimeout(() => { const m = hlQuote($('.read'), q); if (m) setTimeout(() => $$('mark.hit').forEach(x => x.classList.add('fade')), 3500); }, 200); }
     if (S.autoReader) { S.autoReader = false; openReader(w, w.chapters.indexOf(c), pr || 0); }
-    $('#ask').onclick = () => askLaptop(w, c);
+    $('#ask').onclick = () => askLaptop(w, c); castFor(w).then(x => { S.cast = x; }); applyMarks(w, c); wireSelection(w, c);
     $('#wn').onclick = () => writeSheet(w, c, '');
     $('#id3').onclick = () => ideasSheet(w, c);
   } else {
@@ -191,7 +209,7 @@ async function vChapter(wid, cid, edit) {
     ta.oninput = () => { wc(); clearTimeout(tm); tm = setTimeout(save, 500); };
     async function save() { const before = words(c.text); if (!snap && c.text && c.text !== ta.value) { c.versions.unshift({ at: now(), text: c.text }); c.versions = c.versions.slice(0, 5); snap = true; } c.text = ta.value; c.updated = now(); if (c.text) c.status = 'draft'; await saveWork(w); logWords(words(c.text) - before); }
     $('#rw').onclick = () => rewriteSheet(w, c, ta); $('#aa2').onclick = () => prefSheet({});
-    $('#mic').onclick = e => dictate(ta, e.target); $('#done').onclick = async () => { clearTimeout(tm); await save(); if (S.rec) S.rec.stop(); vChapter(wid, cid); };
+    $('#mic').onclick = e => dictate(ta, e.target); $('#done').onclick = async () => { clearTimeout(tm); await save(); if (S.rec) S.rec.stop(); vChapter(wid, cid); autoScanAfterEdit(w, c); };
     S.stack.push(async () => { clearTimeout(tm); await save(); }); S.stack.pop();
   }
 }
@@ -230,26 +248,44 @@ const AICON = {
   technology: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
   weapon: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
   faction: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20c0-3.5 3-5.5 7-5.5s7 2 7 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 15c2.5.6 4 2.3 4 5"/>',
+  race: '<circle cx="12" cy="7" r="3"/><circle cx="5.5" cy="16" r="2.5"/><circle cx="18.5" cy="16" r="2.5"/><path d="M8 21c0-2 2-3.5 4-3.5s4 1.5 4 3.5"/>',
   detail: '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.2"/>' };
-const ASHORT = { character: 'Character', setting: 'World', creature: 'Creature', technology: 'Tech', weapon: 'Item', faction: 'Group', detail: 'Other', all: 'All' };
+const ASHORT = { character: 'Character', setting: 'World', creature: 'Creature', technology: 'Tech', weapon: 'Item', faction: 'Faction', race: 'Race', detail: 'Other', all: 'All' };
 async function vAssets() {
   setBar('Assets'); const list = sortNew(await all('assets')), unis = await all('universes'); const f = S.afilter || 'all';
   const rows = list.filter(a => f === 'all' || a.type === f), label = f === 'all' ? 'All assets' : (TYPES.find(t => t.id === f) || {}).label || f;
   const rail = [{ id: 'all' }].concat(TYPES).map(t => `<button class="${f === t.id ? 'on' : ''}" data-f="${t.id}"><svg class="ic" viewBox="0 0 24 24">${AICON[t.id] || AICON.detail}</svg><span>${esc(ASHORT[t.id] || t.label)}</span></button>`).join('');
-  $('#view').innerHTML = `<div class="split"><nav class="rail2">${rail}</nav><section class="panel"><div class="ph">${esc(label)}</div>`
-    + (rows.map(a => `<div class="lrow tap" data-a="${a.id}">${a.image ? `<img class="thumb" src="${a.image}" alt="">` : '<div class="thumb"></div>'}<div class="meta"><div class="t">${esc(a.name)}</div><div class="m">${esc((TYPES.find(t => t.id === a.type) || {}).label || a.type)}${a.universe_id ? ' · ' + esc((unis.find(u => u.id === a.universe_id) || {}).name || '') : ''}</div></div></div>`).join('') || '<p class="mut">No assets here yet. Make a character, place, creature, gadget, weapon, group or plain detail, with a photo if you like.</p>')
+  $('#view').innerHTML = `<div class="split"><nav class="rail2">${rail}</nav><section class="panel"><div class="ph">${esc(label)}</div><button class="btn sm" id="scanall" style="margin:0 0 10px">✨ Find assets in my stories</button>`
+    + (rows.map(a => `<div class="lrow tap" data-a="${a.id}">${a.image ? `<img class="thumb" src="${a.image}" alt="">` : '<div class="thumb"></div>'}<div class="meta"><div class="t">${esc(a.name)}</div><div class="m">${esc((TYPES.find(t => t.id === a.type) || {}).label || a.type)}${a.universe_id ? ' · ' + esc((unis.find(u => u.id === a.universe_id) || {}).name || '') : ''}<span data-use="${a.id}"></span></div></div></div>`).join('') || '<p class="mut">No assets here yet. Make a character, place, creature, gadget, weapon, group or plain detail, with a photo if you like.</p>')
     + '</section></div><button class="fab" id="newa" aria-label="New asset"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>';
   $$('[data-f]').forEach(b => b.onclick = () => { S.afilter = b.dataset.f; vAssets(); }); $$('[data-a]').forEach(c => c.onclick = () => nav(() => vAsset(c.dataset.a)));
-  $('#newa').onclick = () => nav(() => vAsset(null));
+  $('#newa').onclick = () => nav(() => vAsset(null)); $('#scanall').onclick = scanAllSheet;
+  all('works').then(ws => { const ps = charParts(list); rows.forEach(a => { const u = usageFor(a, ws, ps), el = $(`[data-use="${a.id}"]`); if (el) el.textContent = u.length ? ' · in ' + u.length + ' stor' + (u.length > 1 ? 'ies' : 'y') : ' · not used yet'; }); });
+}
+function scanAllSheet() {
+  modal(`<h2>✨ Find assets in my stories</h2><p class="mut">Reads your chapters and adds the characters, places, creatures, factions, races and more it finds. It sends the chapter text to your cloud AI. Nothing you wrote is overwritten.</p><div class="row"><button class="btn primary" id="sa1">Start</button><button class="btn" data-a="x">Close</button></div><div id="sap" class="mut" style="margin-top:8px"></div><div id="sao"></div>`, (sh, close) => {
+    sh.addEventListener('click', e => { if (e.target.dataset && e.target.dataset.a) close(); });
+    $('#sa1', sh).onclick = async () => { const o = $('#sao', sh), stop = working(o, 'Reading'); $('#sa1', sh).disabled = true; S.scanning = true; let add = 0, upd = 0;
+      try { for (const w of await all('works')) { const r = await scanWork(w, { maxParts: 3, progress: (i, n) => { $('#sap', sh).textContent = w.title + ': chapter ' + i + ' of ' + n; } }); add += r.added.length; upd += r.updated; } stop(); o.innerHTML = `<div class="note">✅ Added ${add}, updated ${upd}.</div>`; $('#sap', sh).textContent = ''; } catch (e) { stop(); errBox(o, e); }
+      S.scanning = false; $('#sa1', sh).disabled = false; if (S.tab === 'assets') vAssets(); };
+  });
+}
+
+async function fillAppears(a) {
+  const el = $('#appears'); if (!el) return; const list = await all('assets'), u = usageFor(a, await all('works'), charParts(list));
+  el.innerHTML = `<label>Where it appears</label>` + (u.length ? u.map(x => `<div class="card"><div><b>${esc(x.w.title)}</b> <span class="mut">· ${x.total} mention${x.total > 1 ? 's' : ''}</span></div><div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">${x.ch.map(h => `<button class="chip" data-jw="${x.w.id}" data-jc="${h.c.id}" data-jq="${esc(h.first)}">${esc(h.c.title)} · ${h.n}</button>`).join('')}</div></div>`).join('') : '<p class="mut">Not used in any story yet. Add the name to a chapter and it shows up here.</p>');
+  $$('[data-jw]', el).forEach(b => b.onclick = () => jumpTo(b.dataset.jw, b.dataset.jc, b.dataset.jq));
 }
 async function vAsset(id) {
+  S.vlist = await kget('voicelist', []);
   const unis = await all('universes'); const a = id ? await get('assets', id) : { id: uid(), type: (S.afilter && S.afilter !== 'all') ? S.afilter : 'character', name: '', summary: '', fields: {}, notes: '', aliases: [], universe_id: null, created: now(), updated: 0, _new: true };
   setBar(id ? a.name : 'New asset', true); const T = () => TYPES.find(t => t.id === a.type) || TYPES[0];
   const draw = () => {
     $('#view').innerHTML = `<label>Type</label><select id="at" ${id ? 'disabled' : ''}>${TYPES.map(t => `<option value="${t.id}" ${t.id === a.type ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select>
       <label>Name</label><input type="text" id="an" value="${esc(a.name)}"><label>One-line summary</label><input type="text" id="as" value="${esc(a.summary)}">
       ${T().fields.map(fl => `<label>${esc(fl.label)}</label><textarea data-f="${fl.id}" style="min-height:60px">${esc((a.fields || {})[fl.id] || '')}</textarea>`).join('')}
-      <label>Notes</label><textarea id="ano">${esc(a.notes || '')}</textarea><label>Universe</label><select id="au"><option value="">None</option>${unis.map(u => `<option value="${u.id}" ${u.id === a.universe_id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}<option value="__new">＋ New universe…</option></select>
+      ${a.type === 'character' ? `<label>Reading voice (ElevenLabs)</label><select id="atv"><option value="">Same as the narrator</option>${(S.vlist || []).map(v => `<option value="${esc(v.id)}" ${v.id === a.tts ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select><div class="mut">${(S.vlist || []).length ? 'Used when you read aloud and this character speaks.' : 'Load your voices first in More, then Reading voice.'}</div>` : ''}
+      <div id="appears"></div><label>Notes</label><textarea id="ano">${esc(a.notes || '')}</textarea><label>Universe</label><select id="au"><option value="">None</option>${unis.map(u => `<option value="${u.id}" ${u.id === a.universe_id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}<option value="__new">＋ New universe…</option></select>
       <label>Picture</label>${a.image ? `<img class="img" src="${a.image}" alt="" style="max-height:220px"><br>` : ''}<input type="file" id="ap" accept="image/*"><div class="mut">Take a photo or pick one. It is shrunk to fit.</div>
       <div class="row" style="margin-top:14px"><button class="btn primary" id="asv">Save</button><button class="btn" id="apr">🖼️ Image prompt</button>${id ? '<button class="btn danger" id="adl">Delete</button>' : ''}</div>`;
     $('#at').onchange = e => { collect(); a.type = e.target.value; draw(); };
@@ -257,9 +293,10 @@ async function vAsset(id) {
     $('#au').onchange = async e => { if (e.target.value === '__new') { collect(); const n = await ask('New universe', 'Name'); if (n) { const sty = await ask('Art style (optional)', 'e.g. soft watercolour, muted palette', '') || ''; const u = { id: uid(), name: n.slice(0, 80), description: '', art_style: sty.slice(0, 600), art_negative: '', created: now(), updated: now() }; await put('universes', u); unis.push(u); a.universe_id = u.id; } draw(); } };
     $('#asv').onclick = async () => { collect(); if (!a.name.trim()) return toast('Give it a name first.', true); a.updated = now(); delete a._new; await put('assets', a); toast('Saved'); pop(); };
     $('#apr').onclick = () => { collect(); promptBuilder(a, unis); };
+    if (id) fillAppears(a);
     if (id) $('#adl').onclick = async () => { if (await yes('Delete this asset?', 'Only on this phone. A copy on your laptop is not touched.', 'Delete')) { await del('assets', id); pop(); } };
   };
-  const collect = () => { a.name = $('#an').value.trim(); a.summary = $('#as').value.trim(); a.notes = $('#ano').value; a.fields = a.fields || {}; $$('[data-f]').forEach(t => { a.fields[t.dataset.f] = t.value; }); const u = $('#au').value; a.universe_id = u && u !== '__new' ? u : (u === '__new' ? a.universe_id : null); };
+  const collect = () => { if ($('#atv')) a.tts = $('#atv').value; a.name = $('#an').value.trim(); a.summary = $('#as').value.trim(); a.notes = $('#ano').value; a.fields = a.fields || {}; $$('[data-f]').forEach(t => { a.fields[t.dataset.f] = t.value; }); const u = $('#au').value; a.universe_id = u && u !== '__new' ? u : (u === '__new' ? a.universe_id : null); };
   draw();
 }
 function promptBuilder(a, unis) {
@@ -390,17 +427,17 @@ async function vLab() {
   $$('[data-lr]').forEach(b => b.onclick = async () => { const s = st.find(x => x.id === b.dataset.lr), t = await ask('Rename style', 'Name', s.name); if (t) { s.name = t.slice(0, 60); await kset('styles', st); vLab(); } });
   $$('[data-lx]').forEach(b => b.onclick = async () => { if (!await yes('Delete this style?', 'Stories using it go back to no learned style.', 'Delete')) return; await kset('styles', st.filter(x => x.id !== b.dataset.lx)); vLab(); });
 }
-async function buildCtx(w, c, castIds) {
+async function buildCtx(w, c, castIds, cap) {
   const idx = c ? w.chapters.indexOf(c) : w.chapters.length, all_ = await all('assets'), ids = castIds || w.links || [];
   return { style: await styleFor(w), bible: w.bible || w.request || '',
     summary: w.chapters.slice(0, Math.max(0, idx)).map((x, i) => `Ch ${i + 1} ${x.title}: ${x.summary || (x.text || '').slice(0, 400)}`).join('\n'),
     recent: c ? (c.text || '').slice(-3000) : '',
-    assets: all_.filter(a => ids.indexOf(a.id) >= 0).map(a => `${a.name} (${a.type}): ${a.summary || ''} ${(a.fields && a.fields.appearance) || ''}`.trim()).join('\n').slice(0, 1500) };
+    assets: all_.filter(a => ids.indexOf(a.id) >= 0).map(a => `${a.name}${(a.aliases || []).length ? ' aka ' + a.aliases.slice(0, 3).join('/') : ''} (${a.type}): ${a.summary || ''} ${['age', 'appearance', 'abilities', 'power', 'relationships', 'goals'].map(k => a.fields && a.fields[k] ? k + ': ' + a.fields[k] : '').filter(Boolean).join('; ')}`.trim()).join('\n').slice(0, cap || 1500) };
 }
 function viaText(d) { return d.switched ? `${d.provider} (after ${(d.tried || []).map(t => t.name).join(', ')} failed)` : d.provider; }
 function splitIdeas(t) { const x = String(t || '').replace(/\s+/g, ' ').trim(), m = x.match(/\d[.)]\s.+?(?=\s\d[.)]\s|$)/g); return m && m.length >= 2 ? m.map(s => s.replace(/^\d[.)]\s/, '').trim()) : (x ? [x] : []); }
 const goSetup = () => { $('#modal').hidden = true; $('#modal').innerHTML = ''; show('settings'); };
-function errBox(el, e) { el.innerHTML = `<div class="note bad">${esc(e.message)}</div>${e.setup ? '<button class="btn primary" id="gs">Open settings</button>' : ''}`; if (e.setup) $('#gs').onclick = goSetup; }
+function errBox(el, e) { el.innerHTML = `<div class="note bad" style="white-space:pre-wrap;word-break:break-word">${esc(e.message.replace(/ \| /g, "\n"))}</div>${e.setup ? '<button class="btn primary" id="gs">Open settings</button>' : ''}`; if (e.setup) $('#gs').onclick = goSetup; }
 
 async function writeSheet(w, c, preset) {
   const assets = await all('assets'), linked = new Set(w.links || []);
@@ -555,12 +592,15 @@ function renderResult(r) {
 /* ---------- settings */
 async function vSettings() {
   setBar('More'); const wk = await all('works'); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {});
-  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.3</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.6</span><button class="btn light sm" id="gosync">Sync</button></div></div>
     <div class="sec">Writing</div>
     <div class="mrow tap" id="lab"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2"/><path d="M9 8h6M9 12h4"/></svg><span>Style Lab</span>${CHEV}</div>
     <div class="mrow tap" id="gl"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12h.01"/></svg><span>Writing goal</span>${CHEV}</div>
     <div class="mrow tap" id="tx"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20 10 4l6 16M6.5 14h7M17 20l3-8 3 8"/></svg><span>Reading and text</span>${CHEV}</div>
     <div class="mrow tap" id="vc"><svg class="ic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Reading voice</span>${CHEV}</div>
+    <div class="mrow tap" id="pal"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4c0-4-4-7.8-9-7.8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/></svg><span>Colours</span>${CHEV}</div>
+    <div class="mrow tap" id="pets"><svg class="ic" viewBox="0 0 24 24"><path d="M5 9 4 3l5 3h6l5-3-1 6a7 7 0 0 1-14 0z"/><path d="M10 13h.01M14 13h.01M11 16c.6.5 1.4.5 2 0"/></svg><span>Pixel companion</span>${CHEV}</div>
+    <div class="mrow tap" id="srch"><svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>Search everything</span>${CHEV}</div>
     <div class="mrow tap" id="upd"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg><span>Check for updates</span>${CHEV}</div>
     <div class="sec">Your data</div>
     <div class="mrow tap" id="bku"><svg class="ic" viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1 0 8z"/></svg><span>Back up and restore</span>${CHEV}</div>
@@ -568,18 +608,111 @@ async function vSettings() {
     <div class="card"><h3>Look</h3><label>Theme</label><select id="th">${['auto', 'light', 'dark'].map(x => `<option ${x === th ? 'selected' : ''}>${x}</option>`).join('')}</select><label>Reading voice speed</label><select id="rt">${[0.8, 1, 1.2, 1.5].map(x => `<option ${x === S.rate ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
     <div class="card"><h3>Install on your home screen</h3><p class="mut">iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome menu → <b>Install app</b>. After that it opens like a normal app, with no internet needed.</p><button class="btn" id="pst">Ask the phone to keep my data safe</button><div class="mut" id="pstn"></div></div>
     <div class="card"><h3>Safety copies</h3><p class="mut">A copy is made automatically before each sync (last 3 are kept).</p>${bs.map(b => `<div class="row sp"><span class="mut">${new Date(b.at * 1000).toLocaleString()} · ${esc(b.reason)}</span><button class="btn sm" data-rs="${b.id}">Restore</button></div>`).join('') || '<span class="mut">None yet.</span>'}<button class="btn" id="bk" style="margin-top:8px">Make a copy now</button></div>
-    <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><button class="btn" id="cs" style="margin-top:8px">Save</button></div>
-    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.3. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
-  $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#bku').onclick = backupSheet;
+    <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><div class="row" style="margin-top:8px"><button class="btn" id="cs">Save</button><button class="btn" id="ctest">🩺 Test my AI providers</button></div></div>
+    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.6. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
+  $('#pal').onclick = paletteSheet; $('#pets').onclick = petSheet; $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#srch').onclick = searchSheet; $('#bku').onclick = backupSheet;
   $('#gosync').onclick = () => show('sync');
   $('#th').onchange = async e => { await kset('theme', e.target.value); applyTheme(e.target.value); }; $('#rt').onchange = e => { S.rate = parseFloat(e.target.value); kset('rate', S.rate); };
   $('#pst').onclick = async () => { const ok = navigator.storage && navigator.storage.persist ? await navigator.storage.persist() : false; $('#pstn').textContent = ok ? 'Done: the phone won’t clear this app’s data when space runs low.' : 'The phone didn’t grant it. Installing to the home screen usually helps.'; };
-  $('#cs').onclick = async () => { const u = $('#cu').value.trim().replace(/\/+$/, ''); if (u && !/^https:\/\//.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(u)) return toast('The address must start with https://', true); await kset('cloud', { url: u, token: $('#ct').value.trim() }); toast('Saved'); };
+  $('#ctest').onclick = providerTest; $('#cs').onclick = async () => { const u = $('#cu').value.trim().replace(/\/+$/, ''); if (u && !/^https:\/\//.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(u)) return toast('The address must start with https://', true); await kset('cloud', { url: u, token: $('#ct').value.trim() }); toast('Saved'); };
   $('#bk').onclick = async () => { await backupLocal('manual'); toast('Copy saved'); vSettings(); };
   $$('[data-rs]').forEach(b => b.onclick = async () => { if (!await yes('Restore this copy?', 'Your current data is saved as another copy first.', 'Restore')) return; const b0 = await get('backups', b.dataset.rs); await backupLocal('before-restore'); const d = JSON.parse(b0.data);
     for (const n of ['works', 'assets', 'universes', 'inbox']) for (const o of d[n] || []) await put(n, o); toast('Restored'); vSettings(); });
 }
-function applyTheme(t) { if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t); }
+
+/* ---------- 1.9.6: colour palettes and the pixel companion ---------- */
+const PAL = (() => {
+  const P = {};
+  const add = (id, name, l, d) => { P[id] = { name, l, d }; };
+  // [accent, accent2, bg, card, card2]
+  add('ember', 'Ember', null, null);
+  add('ocean', 'Ocean', ['#1f78c8', '#4aa0e6', '#f3f8fc', '#ffffff', '#e4eef7'], ['#5ab4ff', '#3d97e6', '#0e141b', '#151d27', '#1c2733']);
+  add('forest', 'Forest', ['#2f8a4f', '#52b072', '#f4f8f3', '#ffffff', '#e5eee2'], ['#62d08a', '#3fb36b', '#0f1511', '#161e18', '#1d2820']);
+  add('lavender', 'Lavender', ['#7a55d6', '#9a7ae8', '#f8f5fd', '#ffffff', '#ece6f8'], ['#b79cff', '#9a7aee', '#14111b', '#1c1826', '#251f33']);
+  add('sakura', 'Sakura', ['#d6457a', '#ee6c9a', '#fdf4f7', '#ffffff', '#f7e4ea'], ['#ff86ae', '#ee6492', '#1a1115', '#241920', '#2e2128']);
+  add('gold', 'Gold', ['#b9831a', '#d8a13a', '#fbf7ec', '#fffdf6', '#f1e8cf'], ['#f0c250', '#d9a62e', '#16130c', '#201c12', '#2a2518']);
+  add('teal', 'Lagoon', ['#12968c', '#34b8ad', '#f1f9f8', '#ffffff', '#dff0ee'], ['#4fd9cc', '#2fbdb0', '#0d1514', '#142120', '#1a2c2a']);
+  add('crimson', 'Crimson', ['#c8283c', '#e24c5e', '#fbf5f5', '#ffffff', '#f2e3e4'], ['#ff6b7d', '#ee4a5e', '#170f10', '#221617', '#2c1c1e']);
+  add('sepia', 'Old paper', ['#8a5a2b', '#a9783f', '#f4ecd8', '#fbf5e6', '#eadfc4'], ['#d9a066', '#bf8545', '#17120c', '#211a12', '#2b2218']);
+  add('midnight', 'Midnight', ['#4455cc', '#6678e6', '#f4f5fc', '#ffffff', '#e5e8f7'], ['#8a9bff', '#6b7df0', '#0b0d1a', '#12152a', '#1a1e38']);
+  add('mono', 'Mono', ['#333333', '#555555', '#f6f6f6', '#ffffff', '#e8e8e8'], ['#e6e6e6', '#c8c8c8', '#111111', '#1a1a1a', '#242424']);
+  add('amoled', 'Pure black', null, ['#ff8a57', '#ff6a3d', '#000000', '#0b0b0b', '#161616']);
+  return P;
+})();
+const hexRgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const rgba = (h, a) => { const c = hexRgb(h); return `rgba(${c[0]},${c[1]},${c[2]},${a})`; };
+const lumOf = h => { const c = hexRgb(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+const PALVARS = ['--acc', '--acc2', '--accink', '--accsoft', '--bg', '--card', '--card2', '--line', '--bar', '--baron', '--bannerbg'];
+function isDarkNow(t) { return t === 'dark' || (t !== 'light' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); }
+function applyPalette(id, theme) {
+  const root = document.documentElement; PALVARS.forEach(v => root.style.removeProperty(v));
+  const dark = isDarkNow(theme || root.getAttribute('data-theme') || 'auto'); const p = PAL[id], v = p && (dark ? p.d : p.l);
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  if (!v) { metas.forEach((m, i) => { m.setAttribute('content', i ? '#0f0e0d' : '#f7f4ee'); m.removeAttribute('media'); if (!m.dataset.m) m.dataset.m = '1'; }); if (metas[0]) { metas[0].setAttribute('media', '(prefers-color-scheme: light)'); } if (metas[1]) metas[1].setAttribute('media', '(prefers-color-scheme: dark)'); return; }
+  const [acc, acc2, bg, card, card2] = v, set = (k, x) => root.style.setProperty(k, x);
+  set('--acc', acc); set('--acc2', acc2); set('--accink', lumOf(acc) > .35 ? '#17110c' : '#ffffff'); set('--accsoft', rgba(acc, dark ? .16 : .12)); set('--bg', bg); set('--card', card); set('--card2', card2);
+  set('--line', dark ? 'rgba(255,255,255,.09)' : 'rgba(30,20,10,.1)'); set('--bar', rgba(dark ? card2 : card, dark ? .74 : .8)); set('--baron', rgba(acc, dark ? .18 : .12)); set('--bannerbg', `linear-gradient(100deg,${card} 40%,${rgba(acc, dark ? .3 : .22)} 100%)`);
+  metas.forEach(m => { m.removeAttribute('media'); m.setAttribute('content', bg); });
+}
+let PALID = 'ember';
+async function loadPalette() { PALID = await kget('palette', 'ember'); if (!PAL[PALID]) PALID = 'ember'; applyPalette(PALID, await kget('theme', 'auto')); }
+if (window.matchMedia) { const mq = matchMedia('(prefers-color-scheme: dark)'); const f = () => applyPalette(PALID, document.documentElement.getAttribute('data-theme') || 'auto'); mq.addEventListener ? mq.addEventListener('change', f) : mq.addListener && mq.addListener(f); }
+function paletteSheet() {
+  const cur = PALID;
+  const sw = id => { const p = PAL[id], dark = isDarkNow(document.documentElement.getAttribute('data-theme') || 'auto'), v = p.l || p.d, vd = p.d || p.l; const c = dark ? vd : v; const acc = c ? c[0] : (dark ? '#ff8a57' : '#d9502a'), bg = c ? c[2] : (dark ? '#121212' : '#faf8f4'), cd = c ? c[4] : (dark ? '#262422' : '#f0ece5'); return `<button class="swt ${id === PALID ? 'on' : ''}" data-p="${id}" style="background:${bg};border-color:${cd}"><i style="background:${acc}"></i><s style="background:${cd}"></s><span>${esc(p.name)}</span></button>`; };
+  modal(`<h3>Colours</h3><p class="mut">Pick a look. It follows your Light / Dark setting.</p><div class="swgrid">${Object.keys(PAL).map(sw).join('')}</div><div class="row sp" style="margin-top:12px"><button class="btn" data-a="c">Cancel</button><button class="btn primary" data-a="s">Save</button></div>`, (sheet, close) => {
+    sheet.querySelectorAll('.swt').forEach(b => b.onclick = () => { PALID = b.dataset.p; applyPalette(PALID); sheet.querySelectorAll('.swt').forEach(x => x.classList.toggle('on', x === b)); });
+    sheet.querySelector('[data-a=c]').onclick = () => { PALID = cur; applyPalette(cur); close(); };
+    sheet.querySelector('[data-a=s]').onclick = async () => { await kset('palette', PALID); close(); toast('Colours saved'); };
+  });
+}
+const HAIRW = { black: '#2a2430', dark: '#2a2430', brown: '#6a4328', chestnut: '#6a4328', auburn: '#8a3a22', blond: '#e8c46a', blonde: '#e8c46a', golden: '#e8c46a', yellow: '#e8c46a', red: '#c4492a', ginger: '#c4492a', crimson: '#b8283c', white: '#ece8e4', grey: '#9a9aa4', gray: '#9a9aa4', silver: '#c8ccd6', blue: '#4a6ed0', pink: '#e87aa8', green: '#4aa86a', purple: '#8a5ad0', violet: '#8a5ad0', teal: '#2aa5a0', orange: '#e8873a' };
+const EYEW = { green: '#2f9a55', blue: '#3a78d0', brown: '#6a4328', grey: '#8a96a8', gray: '#8a96a8', amber: '#d8a020', golden: '#d8a020', gold: '#d8a020', hazel: '#8a6a2a', red: '#d03a3a', crimson: '#d03a3a', violet: '#8a5ad0', purple: '#8a5ad0', black: '#1c1b22', dark: '#1c1b22', silver: '#b8c2d0', yellow: '#e0c030', teal: '#2aa5a0' };
+const CLOTHW = { red: '#c0392b', crimson: '#a8283c', blue: '#3a6fd0', navy: '#2a3f8a', green: '#3a8a55', black: '#35343f', white: '#e8e6e2', grey: '#808894', gray: '#808894', purple: '#7a55c0', violet: '#7a55c0', gold: '#c8a030', golden: '#c8a030', yellow: '#d8b830', orange: '#d8782a', pink: '#d8689a', brown: '#7a5535', teal: '#2a9a94', silver: '#aab4c4', crimson2: '#a8283c' };
+function charLook(a) {
+  const f = a.fields || {}, t = [f.appearance, a.summary, f.role].filter(Boolean).join('. ').toLowerCase(); let h = 0; for (const ch of String(a.name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const cols = Object.keys(CLOTHW), dflt = cols[h % cols.length];
+  const word = (re, map) => { const m = t.match(re); return m && map[m[1]] ? map[m[1]] : null; };
+  const hair = word(/(\w+)[ -]+(?:hair|haired)\b/, HAIRW) || word(/hair[^.]{0,24}?\b(black|brown|blond|blonde|golden|red|ginger|auburn|white|grey|gray|silver|blue|pink|green|purple|violet)\b/, HAIRW) || ['#2a2430', '#6a4328', '#e8c46a', '#c4492a'][h % 4];
+  const eye = word(/(\w+)[ -]+eyes?\b/, EYEW) || word(/eyes?[^.]{0,20}?\b(green|blue|brown|grey|gray|amber|golden|hazel|red|violet|purple|black|silver|yellow)\b/, EYEW) || '#2a2730';
+  let skin = '#efc3a2'; if (/\b(pale|fair|ashen)\b/.test(t)) skin = '#f6d8c5'; else if (/\b(tan|olive|bronze)/.test(t)) skin = '#d9a173'; else if (/\b(dark[- ]skin|brown[- ]skin|ebony|deep[- ]brown skin)/.test(t) || /\bdark(?:ly)? (?:complexion|skinned)/.test(t)) skin = '#8a5632'; else if (/\bbrown(?:ed)?\b[^.]{0,12}\bskin/.test(t)) skin = '#a8693f';
+  const cloth = word(/\b(\w+)[ -]+(?:coat|cloak|robe|dress|armou?r|jacket|shirt|tunic|uniform|hoodie|cape|vest|gown|scarf)s?\b/, CLOTHW) || CLOTHW[dflt];
+  return { hair, eye, skin, cloth, long: /\b(long|braid|ponytail|waist-length|flowing)\b[^.]{0,20}hair|\bhair[^.]{0,20}\b(long|braid|ponytail)/.test(t) || /\b(she|her)\b/.test(t) && !/short hair/.test(t) && h % 2 === 0 };
+}
+const PETCFG = { on: true, kind: 'cat', fur: 'ginger', name: 'Mochi', size: 4, energy: 'normal', where: 'both', follow: 'chapter' };
+let PCACHE = { k: '', v: null };
+async function petProvide(scope) {
+  const cur = S.cur; if (!cur) return null; const w = await get('works', cur.w); if (!w) return null;
+  const chs = scope === 'book' ? w.chapters : w.chapters.filter(c => c.id === cur.c), text = chs.map(c => c.text || '').join('\n\n'), key = scope + '|' + cur.w + '|' + cur.c + '|' + text.length;
+  if (PCACHE.k === key) return PCACHE.v;
+  const list = (await all('assets')).filter(a => a.type === 'character'); const parts = charParts(list); let best = null, bn = 0;
+  for (const a of list) { const re = mentionRe(a, parts); if (!re) continue; const n = (text.match(re) || []).length; if (n > bn) { bn = n; best = a; } }
+  const v = best ? { name: best.name, look: charLook(best) } : { name: 'Storyteller', look: charLook({ name: w.title || 'Story', fields: {}, summary: '' }) };
+  PCACHE = { k: key, v }; return v;
+}
+async function petSheet() {
+  const c = Object.assign({}, PETCFG, await kget('pet', {})), old = Object.assign({}, c);
+  const opt = (arr, cur) => arr.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`).join('');
+  const furs = Object.keys(window.PocketPet.FUR);
+  modal(`<h3>Pixel companion</h3><p class="mut">A tiny pixel friend who wanders along the bottom of your reading and writing pages. It never blocks taps or typing. Tap it to say hi.</p>
+    <div class="row sp"><span>Show companion</span><input type="checkbox" id="pon" ${c.on ? 'checked' : ''} style="width:22px;height:22px"></div>
+    <label>Who is it?</label><select id="pk">${opt([['cat', 'A pixel cat'], ['character:chapter', 'Main character of this chapter'], ['character:book', 'Main character of this book']], c.kind === 'cat' ? 'cat' : 'character:' + c.follow)}</select>
+    <div id="pfw" ${c.kind === 'cat' ? '' : 'hidden'}><p class="mut" style="margin:8px 0 0">It reads your chapter, finds the character mentioned most, and dresses the sprite from their Assets page (hair, eyes, clothes). Add looks to a character's Appearance to change how it looks.</p></div>
+    <div id="pfur" ${c.kind === 'cat' ? '' : 'hidden'}><label>Fur</label><div class="furs">${furs.map(f => `<button class="fur ${f === c.fur ? 'on' : ''}" data-f="${f}" style="background:${window.PocketPet.FUR[f].b}" aria-label="${f}"></button>`).join('')}</div><label>Name</label><input id="pnm" value="${esc(c.name)}" maxlength="16"></div>
+    <label>Size</label><select id="psz">${opt([[3, 'Small'], [4, 'Medium'], [5, 'Large']], c.size)}</select>
+    <label>How lively</label><select id="pen">${opt([['calm', 'Calm (naps a lot)'], ['normal', 'Normal'], ['playful', 'Playful']], c.energy)}</select>
+    <label>Where</label><select id="pwh">${opt([['both', 'Reading and writing'], ['reading', 'Reading only'], ['writing', 'Writing only']], c.where)}</select>
+    <div class="row sp" style="margin-top:12px"><button class="btn" data-a="c">Cancel</button><button class="btn primary" data-a="s">Save</button></div>`, (sheet, close) => {
+    const live = () => { const k = sheet.querySelector('#pk').value; c.on = sheet.querySelector('#pon').checked; c.kind = k === 'cat' ? 'cat' : 'character'; if (k !== 'cat') c.follow = k.split(':')[1]; c.name = (sheet.querySelector('#pnm').value || 'Mochi').trim(); c.size = +sheet.querySelector('#psz').value; c.energy = sheet.querySelector('#pen').value; c.where = sheet.querySelector('#pwh').value; sheet.querySelector('#pfw').hidden = c.kind === 'cat'; sheet.querySelector('#pfur').hidden = c.kind !== 'cat'; window.PocketPet.apply(c); };
+    sheet.querySelectorAll('select,input').forEach(x => { x.onchange = live; x.oninput = live; });
+    sheet.querySelectorAll('.fur').forEach(b => b.onclick = () => { c.fur = b.dataset.f; sheet.querySelectorAll('.fur').forEach(x => x.classList.toggle('on', x === b)); live(); });
+    sheet.querySelector('[data-a=c]').onclick = () => { window.PocketPet.apply(old); close(); };
+    sheet.querySelector('[data-a=s]').onclick = async () => { live(); Object.assign(PETCFG, c); await kset('pet', c); close(); toast(c.on ? (c.kind === 'cat' ? c.name + ' is on the page' : 'Companion saved') : 'Companion hidden'); };
+  });
+}
+async function loadPet() { Object.assign(PETCFG, await kget('pet', {})); if (window.PocketPet) { window.PocketPet.provide = petProvide; window.PocketPet.start(PETCFG); } }
+
+function applyTheme(t) { if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t); applyPalette(PALID, t); }
 
 /* ---------- 1.9: fonts, reading mode, goals, resume, rewrite, checks, recaps, export, covers, backup */
 const FONTS = [
@@ -623,6 +756,8 @@ function prefSheet(o) {
 
 /* ---------- reading mode */
 function openReader(w, startIdx, startRatio) {
+  S.cur = { w: w.id, c: (w.chapters[startIdx] || {}).id };
+  castFor(w).then(x => { S.cast = x; });
   let idx = startIdx, page = 0, pages = 1, W = 0, playing = false, raf = 0, lastT = 0, acc = 0, sx = 0, sy = 0, swiped = false, svt = 0, cur = startRatio || 0, rz = 0;
   const el = document.createElement('div'); el.id = 'reader'; document.body.appendChild(el);
   let rb = null, pgs = null; const ch = () => w.chapters[idx], paged = () => P.mode === 'swipe' || P.mode === 'tap';
@@ -702,7 +837,7 @@ async function openResume(rs) {
 }
 
 /* ---------- AI helpers: rewrite, check, recap */
-const ctxFor = async (w, c, allAssets) => { const ctx = await buildCtx(w, c, allAssets ? (await all('assets')).map(a => a.id) : null); ctx.recent = ''; return ctx; };
+const ctxFor = async (w, c, allAssets) => { const ctx = await buildCtx(w, c, allAssets ? (await all('assets')).map(a => a.id) : null, allAssets ? 3200 : 0); ctx.recent = ''; return ctx; };
 const RW = [['polish', '🎙️ Clean up my dictation', 'Fix punctuation, paragraphs and speech-to-text slips. Keeps your words.', 'Clean up this dictated text: fix punctuation, capitalisation, paragraph breaks and obvious speech-to-text mistakes. Keep my wording and meaning. Do not add or remove ideas.'],
   ['tighten', '✂️ Tighten', 'Cut filler and repetition.', 'Tighten it: cut filler, repetition and weak qualifiers while keeping my voice and every plot point.'],
   ['vivid', '🎨 More vivid', 'Concrete, sensory detail.', 'Make it more vivid with concrete, specific, sensory detail. Keep the length close to the original.'],
@@ -733,17 +868,21 @@ function rewriteSheet(w, c, ta) {
 /* Offline checks: no AI needed. Finds writing slips like a repeated or cut-off line. */
 function localChecks(text) {
   const out = [], T = String(text || ''), norm = x => x.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
-  const q = s => '“' + (s.length > 90 ? s.slice(0, 90).trim() + '…' : s.trim()) + '”';
-  const paras = T.split(/\n+/).map(x => x.trim()).filter(Boolean), segs = [];
+  const q = s => '“' + (s.length > 90 ? s.slice(0, 90).trim() + '…' : s.trim()) + '”', add = (msg, quote, auto, extra) => out.push(Object.assign({ msg, quote, auto: auto || '' }, extra || {}));
+  const paras = T.split(/\n+/).map(x => x.trim()).filter(Boolean), segs = [], cutDone = new Set();
   paras.forEach(p => (p.match(/[^.!?…]+(?:[.!?…]+["”’']?|$)\s*/g) || [p]).forEach(x => { if (x.trim()) segs.push(x.trim()); }));
   const seen = new Map();
-  segs.forEach((x, i) => { const n = norm(x); if (n.split(' ').length >= 6) { if (seen.has(n)) out.push('Repeated line: ' + q(x)); else seen.set(n, i); } });
+  segs.forEach((x, i) => { const n = norm(x); if (n.split(' ').length >= 6) { if (seen.has(n)) add('Repeated line: ' + q(x), x, 'dup', { last: true }); else seen.set(n, i); } });
   for (let i = 0; i < segs.length - 1; i++) {
-    const a = norm(segs[i]), b = norm(segs[i + 1]); if (a.length >= 20 && b.length > a.length && b.startsWith(a) && !seen.has(a + '!')) out.push('A line is cut off and then written again in full: ' + q(segs[i]));
+    const a = norm(segs[i]), b = norm(segs[i + 1]); if (a.length >= 20 && b.length > a.length && b.startsWith(a)) { add('A line is cut off and then written again in full: ' + q(segs[i]), segs[i], 'dupcut'); cutDone.add(segs[i]); }
   }
-  paras.forEach(p => { const last = p.slice(-1); if (/[-‐‑–—]$/.test(p) && !/[.!?"”’']$/.test(p)) out.push('A line stops in the middle of a word or thought: ' + q(p.slice(-70))); else if (/[\p{L}\p{N}]$/u.test(p) && p.length > 60) out.push('A paragraph ends without punctuation: ' + q(p.slice(-70))); const qd = (p.match(/"/g) || []).length, lo = (p.match(/“/g) || []).length, lc = (p.match(/”/g) || []).length; if (qd % 2 || lo !== lc) out.push('Quote marks do not match: ' + q(p.slice(0, 70))); });
-  const rw = T.match(/\b([A-Za-z]{2,})\s+\1\b/gi); if (rw) [...new Set(rw.map(x => x.toLowerCase()))].slice(0, 5).forEach(x => { if (!/^(had had|that that)$/.test(x)) out.push('Word repeated: “' + x + '”'); });
-  return [...new Set(out)].slice(0, 12);
+  paras.forEach(p => {
+    if (/[-‐‑–—]$/.test(p) && !/[.!?"”’']$/.test(p)) { if (!cutDone.has(p)) add('A line stops in the middle of a word or thought: ' + q(p.slice(-70)), p.slice(-70)); }
+    else if (/[\p{L}\p{N}]$/u.test(p) && p.length > 60) add('A paragraph ends without punctuation: ' + q(p.slice(-70)), p.slice(-70));
+    const qd = (p.match(/"/g) || []).length, lo = (p.match(/“/g) || []).length, lc = (p.match(/”/g) || []).length; if (qd % 2 || lo !== lc) add('Quote marks do not match: ' + q(p.slice(0, 70)), p.slice(0, 70));
+  });
+  const rw = T.match(/\b([A-Za-z]{2,})\s+\1\b/gi); if (rw) [...new Set(rw)].slice(0, 5).forEach(x => { if (!/^(had had|that that)$/i.test(x)) add('Word repeated: “' + x + '”', x, 'dupword'); });
+  const seenQ = new Set(); return out.filter(f => { const k = f.auto + f.quote; if (seenQ.has(k)) return false; seenQ.add(k); return true; }).slice(0, 12);
 }
 const CHECK_RULES = `You are a careful continuity editor. Read the CHAPTER TEXT slowly, twice. Hunt for real problems inside the text itself AND against the story notes, characters/places/things list and earlier chapters (if any are given; they may be empty).
 Look for:
@@ -752,32 +891,133 @@ Look for:
 3. Body and object continuity: who is holding, touching or wearing what. Flag it when a hand, weapon or object is in one place and then used somewhere else with no change shown.
 4. Position and movement: characters who are in two places, move without a transition, or speak from where they could not.
 5. Speaker problems: lines where it is unclear who is talking, or a reply that does not answer what was said.
-6. Wording that contradicts itself (cold night but a firestorm is fine; breath fogging on a character who is shown not to breathe is not).
+6. Wording that contradicts itself (a cold night with a firestorm is fine; breath fogging on a character who is shown not to breathe is not).
 7. A passage repeated, cut off, or restarted.
-Rules: quote the exact few words, then say what is wrong, then give a short fix. One line per problem, in this form: - "quote" — problem. Fix: ...
+Rules: copy the exact few words from the chapter inside straight double quotes, then say what is wrong, then give a short fix. One line per problem, in exactly this form: - "exact words from the chapter" — problem. Fix: short fix
 Report only real problems you can point to. Do not invent problems and do not comment on style or quality. Do not rewrite the chapter. If, after two careful reads, you really find nothing, reply exactly: No problems found.`;
 function checkChunks(t) { const out = []; let i = 0; while (i < t.length && out.length < 6) { let e = Math.min(t.length, i + 5500); if (e < t.length) { const k = t.lastIndexOf('\n', e); if (k > i + 3000) e = k; } out.push(t.slice(Math.max(0, i - 400), e)); i = e; } return out; }
+function parseFindings(txt) {
+  return String(txt || '').split(/\n+/).map(x => x.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(x => x.length > 8).map(x => {
+    const m = x.match(/^["“'‘](.{3,}?)["”'’]\s*(?:[—–:-]+|\.\.\.)\s*(.*)$/s); let quote = '', rest = x;
+    if (m) { quote = m[1].trim(); rest = m[2].trim(); }
+    const fx = rest.match(/^(.*?)\s*Fix:\s*(.*)$/is); const msg = (fx ? fx[1] : rest).trim() || x, hint = fx ? fx[2].trim() : '';
+    return { msg, quote, hint, auto: '' };
+  });
+}
+/* Finding a quote inside the chapter, forgiving about curly quotes, dashes and spacing. */
+const NQ = { '“': '"', '”': '"', '‘': "'", '’': "'", '‑': '-', '‐': '-', '–': '-', '—': '-', '\u00a0': ' ' };
+function normMap(t) { let s = '', map = [], sp = false; for (let i = 0; i < t.length; i++) { let ch = NQ[t[i]] || t[i]; if (/\s/.test(ch)) { if (sp) continue; ch = ' '; sp = true; } else sp = false; s += ch.toLowerCase(); map.push(i); } return { s, map }; }
+function findQuote(text, quote, last) {
+  let q = String(quote || '').trim().replace(/^["“'‘]+|["”'’]+$/g, '').replace(/(\.\.\.|…)$/, '').trim(); if (q.length < 4) return null;
+  const T = normMap(text), Q = normMap(q).s.trim(); let k = last ? T.s.lastIndexOf(Q) : T.s.indexOf(Q), len = Q.length;
+  if (k < 0 && Q.length > 40) { const h = Q.slice(0, 40); k = T.s.indexOf(h); len = h.length; }
+  if (k < 0) return null; return { s: T.map[k], e: T.map[Math.min(T.map.length - 1, k + len - 1)] + 1 };
+}
+function hlQuote(root, quote, cls, scroll) {
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes = []; let full = ''; while (w.nextNode()) { nodes.push({ n: w.currentNode, at: full.length }); full += w.currentNode.nodeValue + '\n'; }
+  const f = findQuote(full, quote); if (!f) return null; const segs = [];
+  nodes.forEach(o => { const a = Math.max(f.s, o.at), b = Math.min(f.e, o.at + o.n.nodeValue.length); if (b > a) segs.push({ n: o.n, a: a - o.at, b: b - o.at }); });
+  let first = null; segs.reverse().forEach(s => { const r = document.createRange(); r.setStart(s.n, s.a); r.setEnd(s.n, s.b); const m = document.createElement('mark'); m.className = cls || 'hit'; r.surroundContents(m); first = m; });
+  if (first && scroll !== false) first.scrollIntoView({ block: 'center', behavior: 'smooth' }); return first;
+}
+function hlBar(html, wire) { const o = document.getElementById('hlbar'); if (o) o.remove(); const b = document.createElement('div'); b.id = 'hlbar'; b.innerHTML = html; document.body.appendChild(b); wire(b, () => b.remove()); }
+/* Working out a fix: returns {from, to, text, old}. Mechanical slips are fixed offline; the rest ask the AI to rewrite just that passage. */
+function cutOut(T, s, e) { let ps = T.lastIndexOf('\n', s - 1) + 1, pe = T.indexOf('\n', e); if (pe < 0) pe = T.length; if (T.slice(ps, pe).trim() === T.slice(s, e).trim()) { while (pe < T.length && T[pe] === '\n') pe++; return { from: ps, to: pe, text: '', old: T.slice(ps, pe).trim() }; } let to = e; if (T[to] === ' ') to++; return { from: s, to, text: '', old: T.slice(s, e) }; }
+async function proposeFix(w, c, f) {
+  const T = c.text || '', loc = findQuote(T, f.quote, f.last); if (!loc) throw new Error('I could not find that line in the chapter. It may have been edited. Run the check again.');
+  if (f.auto === 'dup' || f.auto === 'dupcut') return cutOut(T, loc.s, loc.e);
+  if (f.auto === 'dupword') return { from: loc.s, to: loc.e, text: T.slice(loc.s, loc.e).split(/\s+/)[0], old: T.slice(loc.s, loc.e) };
+  let ps = T.lastIndexOf('\n', loc.s - 1) + 1, pe = T.indexOf('\n', loc.e); if (pe < 0) pe = T.length;
+  if (pe - ps > 1800) { let a = Math.max(ps, loc.s - 700), b = Math.min(pe, loc.e + 700); const sa = T.slice(a, loc.s).search(/[.!?”"]\s+[^.!?]*$/); if (a > ps && sa >= 0) a += sa + 2; const sb = T.slice(loc.e, b).lastIndexOf('. '); if (b < pe && sb >= 0) b = loc.e + sb + 1; ps = a; pe = b; }
+  const old = T.slice(ps, pe).trim(), lead = T.slice(ps, pe).search(/\S/), from = ps + Math.max(0, lead), to = from + old.length;
+  const d = await cloud({ prompt: `You are fixing one continuity or writing problem in a story passage.\nPROBLEM: ${f.msg}\n${f.hint ? 'SUGGESTED FIX: ' + f.hint + '\n' : ''}Rewrite ONLY this passage so the problem is gone. Change as little as possible. Keep the same voice, tense, names and plot facts, and roughly the same length. Do not add new events. Reply with the corrected passage only: no quotation marks around it, no notes, no label.\n\nPASSAGE:\n${old}`, context: await ctxFor(w, c, true), max_tokens: 700 });
+  let t = (d.text || '').trim().replace(/^(corrected passage|passage|rewritten passage)\s*:\s*/i, '').replace(/^```\w*\n?|\n?```$/g, '').trim();
+  if (t.length < old.length * 0.3 || t.length > old.length * 2.2 + 200) throw new Error('The AI gave an answer that does not look right. Try again.');
+  return { from, to, text: t, old, via: viaText(d) };
+}
+function fixSheet(w, c, f, done, opts) {
+  opts = opts || {};
+  modal(`<h2>🪄 ${esc(opts.label || 'Fix it')}</h2><p class="mut">${esc(f.msg)}</p><div id="fxo"><div class="note">Working out a fix…</div></div><div class="row" style="margin-top:10px"><button class="btn primary" id="fxa" disabled>Accept fix</button><button class="btn" id="fxr" style="display:none">Try again</button>${opts.onSkip ? '<button class="btn" id="fxs">Skip</button>' : ''}<button class="btn" data-a="x">${opts.onSkip ? 'Stop' : 'Cancel'}</button></div>`,
+    (sh, close) => {
+      sh.addEventListener('click', e => { if (e.target.dataset && e.target.dataset.a) close(); }); let p = null;
+      const run = async () => {
+        const o = $('#fxo', sh); p = null; $('#fxa', sh).disabled = true; const stop = working(o, 'Writing the fix');
+        try { p = await proposeFix(w, c, f); stop(); const lim = x => esc(x.length > 1400 ? x.slice(0, 1400) + '…' : x);
+          o.innerHTML = `<div class="mut">Before</div><div class="dif old">${lim(p.old)}</div><div class="mut">After${p.via ? ' · ' + esc(p.via) : ''}</div><div class="dif new">${p.text ? lim(p.text) : '<i>(this line is removed)</i>'}</div>`; $('#fxa', sh).disabled = false; $('#fxr', sh).style.display = f.auto ? 'none' : '';
+        } catch (e) { stop(); errBox(o, e); $('#fxr', sh).style.display = f.auto ? 'none' : ''; }
+      };
+      $('#fxr', sh).onclick = run; if (opts.onSkip) $('#fxs', sh).onclick = () => { close(); opts.onSkip(); };
+      $('#fxa', sh).onclick = async () => {
+        if (!p) return; const cur = c.text || ''; if (cur.slice(p.from, p.to).trim() !== p.old.trim()) return toast('The chapter changed. Run the check again.', true);
+        const before = cur; c.versions = c.versions || []; c.versions.unshift({ at: now(), text: before }); c.versions = c.versions.slice(0, 5);
+        c.text = (cur.slice(0, p.from) + p.text + cur.slice(p.to)).replace(/\n{3,}/g, '\n\n'); c.updated = now(); await saveWork(w, true); close(); done(before);
+      };
+      run();
+    });
+}
+/* Phrase finder (offline): stock phrases, comparisons piled up, overused words, repeated sentence openers. */
+const STOCK = [/shivers? (?:ran|raced|crawled|went|danced) (?:down|up|along)/i, /sent a shiver/i, /heart (?:pounded|hammered|raced|skipped a beat|sank|thundered)/i, /(?:breath|breathe) (?:he|she|they|I) (?:didn['’]t|hadn['’]t) (?:know|realized)/i, /eyes (?:glinted|glittered|sparkled|flashed|gleamed)/i, /\borbs\b/i, /barely above a whisper/i, /in the blink of an eye/i, /time (?:seemed to|seemingly) (?:slow|stop|freeze)/i, /(?:air|silence) (?:was|hung) (?:thick|heavy) (?:with|between)/i, /thick with tension/i, /couldn['’]t help but/i, /let out a (?:breath|sigh)/i, /smile tugged/i, /tugged at the corner/i, /blood (?:ran|turned) cold/i, /knuckles (?:turned|went|were) white/i, /\ba wave of (?:\w+ )?(?:washed|crashed|swept|rolled)/i, /little did (?:he|she|they|I) know/i, /voice (?:low|rough|soft|cold) as/i, /(?:grin|smile) was a (?:scar|blade|knife)/i, /a (?:mixture|mix) of (?:fear|anger|relief|excitement)/i, /the weight of the world/i, /like a (?:shadow|ghost|predator) /i, /for what felt like (?:an eternity|hours|forever)/i];
+const STOPW = new Set('about above after again against almost along already also although always among another around because before behind being below between both could does doing down during each either else enough even ever every from further have having here herself himself into itself just know like made make many might more most much must myself never next none once only other ought over same should since some still such than that their them then there these they thing think this those though through thus under until upon very want were what when where which while whom whose will with within without would your yourself said says looked back came went take took said'.split(' '));
+function phraseChecks(text) {
+  const T = String(text || ''), out = [], wc = words(T) || 1, add = (msg, quote, extra) => out.push(Object.assign({ msg, quote: quote || '', auto: '', style: true }, extra || {}));
+  STOCK.forEach(re => { const g = new RegExp(re.source, 'gi'), m = T.match(g); if (m) add('Stock phrase' + (m.length > 1 ? ' (used ' + m.length + ' times)' : '') + '. Replace it with a fresh, specific detail only this story would have.', m[0]); });
+  const sim = T.match(/\b(?:like|as) (?:a|an|the) \p{L}+(?: \p{L}+){0,3}/giu) || [];
+  if (sim.length >= 4 && sim.length / wc * 1000 >= 7) add('Many comparisons (' + sim.length + ' “like a…” lines). Keep the best two or three and say the rest plainly.', sim[0]);
+  const cnt = {}, cap = {}; (T.match(/\p{L}{5,}/gu) || []).forEach(x => { const k = x.toLowerCase(); cnt[k] = (cnt[k] || 0) + 1; if (/^\p{Lu}/u.test(x)) cap[k] = (cap[k] || 0) + 1; });
+  const top = Object.keys(cnt).filter(k => !STOPW.has(k) && cnt[k] >= Math.max(5, wc * 0.009) && (cap[k] || 0) / cnt[k] < 0.6).sort((a, b) => cnt[b] - cnt[a]).slice(0, 4);
+  if (top.length) add('Overused words: ' + top.map(k => `“${k}” ×${cnt[k]}`).join(', ') + '. Try varying them.', '');
+  const ss = (T.match(/[^.!?\n]+[.!?]+["”’']?/g) || []).map(x => x.trim()); let run = 1;
+  for (let i = 1; i < ss.length; i++) { const a = ss[i - 1].replace(/^["“‘']/, '').split(/\s+/)[0].toLowerCase(), b = ss[i].replace(/^["“‘']/, '').split(/\s+/)[0].toLowerCase(); if (a && a === b && /^(he|she|they|i|it|the)$/.test(a)) { run++; if (run === 3) add('Three sentences in a row start with “' + a + '”. Vary how they begin.', ss[i - 2].slice(0, 60)); } else run = 1; }
+  return out.slice(0, 14);
+}
+function reviewFixes(w, c, list) {
+  const q = list.filter(f => f.quote); let i = 0, fixed = 0; if (!q.length) return toast('Nothing to fix one by one.', true);
+  const step = () => { if (i >= q.length) { toast(fixed ? 'Fixed ' + fixed + ' problem' + (fixed > 1 ? 's' : '') : 'Review finished'); vChapter(w.id, c.id); return; }
+    fixSheet(w, c, q[i], () => { fixed++; i++; setTimeout(step, 250); }, { label: `Problem ${i + 1} of ${q.length}`, onSkip: () => { i++; setTimeout(step, 250); } }); };
+  step();
+}
 function checkSheet(w, c) {
   if (!(c.text || '').trim()) return toast('This chapter is empty.', true);
-  modal(`<h2>🔎 Consistency check</h2><p class="mut">Finds slips inside this chapter (repeated or cut-off lines, who knows whom, who is holding what, who is where) and clashes with your story notes, characters and earlier chapters.</p><div class="row"><button class="btn primary" id="ckg">Check this chapter</button><button class="btn" data-a="x">Close</button></div><div id="cko" style="margin-top:10px"></div>`,
+  modal(`<h2>🔎 Consistency check</h2><p class="mut">Finds slips inside this chapter (repeated or cut-off lines, who knows whom, who is holding what, who is where) and clashes with your story notes, characters and earlier chapters. Each problem can be shown in the chapter and fixed for you.</p><div class="row"><button class="btn primary" id="ckg">Check this chapter</button><button class="btn" data-a="x">Close</button></div><div id="cko" style="margin-top:10px"></div>`,
     (sh, close) => {
       sh.addEventListener('click', e => { if (e.target.dataset && e.target.dataset.a) close(); });
-      const card = l => `<div class="card"><div>${esc(l)}</div><button class="btn sm" data-ci="${esc(l)}" style="margin-top:6px">Save as idea</button></div>`;
+      let items = [];
+      const card = (f, i) => `<div class="card">${f.quote ? `<div class="mut" style="font-style:italic">“${esc(f.quote.length > 110 ? f.quote.slice(0, 110) + '…' : f.quote)}”</div>` : ''}<div>${esc(f.msg)}</div>${f.hint ? `<div class="mut">Suggested: ${esc(f.hint)}</div>` : ''}<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">${f.quote ? `<button class="btn sm" data-sh="${i}">📍 Show</button><button class="btn sm primary" data-fx="${i}">🪄 Fix</button>` : ''}<button class="btn sm" data-ci="${i}">Save as idea</button></div></div>`;
+      const wire = () => {
+        $$('[data-ci]', sh).forEach(b => b.onclick = async () => { await put('inbox', { id: uid(), text: 'Fix: ' + items[+b.dataset.ci].msg, created: now(), done: false, kind: 'idea', work_id: w.id }); b.disabled = true; toast('Saved to Ideas'); });
+        $$('[data-sh]', sh).forEach(b => b.onclick = () => { const f = items[+b.dataset.sh]; close(); setTimeout(() => showHit(w, c, f), 250); });
+        $$('[data-fx]', sh).forEach(b => b.onclick = () => { const f = items[+b.dataset.fx]; close(); setTimeout(() => startFix(w, c, f), 250); });
+      };
       $('#ckg', sh).onclick = async () => {
-        const out = $('#cko', sh), loc = localChecks(c.text), head = loc.length ? `<div class="mut">Found without the AI</div>` + loc.map(card).join('') : '';
-        out.innerHTML = head; const box = document.createElement('div'); out.appendChild(box); const stop = working(box, 'Checking'); $('#ckg', sh).disabled = true;
+        const out = $('#cko', sh), loc = localChecks(c.text), sty = phraseChecks(c.text); items = loc.concat(sty);
+        out.innerHTML = (loc.length ? `<div class="mut">Found without the AI</div>` + loc.map((f, i) => card(f, i)).join('') : '') + (sty.length ? `<div class="mut" style="margin-top:10px">Phrases to vary (no AI needed)</div>` + sty.map((f, i) => card(f, loc.length + i)).join('') : ''); wire(); const box = document.createElement('div'); out.appendChild(box); const stop = working(box, 'Checking'); $('#ckg', sh).disabled = true;
         try {
           const ctx = await ctxFor(w, c, true), parts = checkChunks(c.text), found = []; let via = '';
           for (let k = 0; k < parts.length; k++) {
             const d = await cloud({ prompt: `${CHECK_RULES}\n\nCHAPTER TEXT${parts.length > 1 ? ` (part ${k + 1} of ${parts.length})` : ''}:\n${parts[k]}`, context: ctx, max_tokens: 900 }); via = viaText(d);
-            if (!/no problems found|no contradictions found/i.test(d.text || '')) (d.text || '').split(/\n+/).map(x => x.replace(/^[-*•\d.)\s]+/, '').trim()).filter(x => x.length > 8).forEach(x => { if (!found.some(y => y.slice(0, 40) === x.slice(0, 40))) found.push(x); });
+            if (!/no problems found|no contradictions found/i.test(d.text || '')) parseFindings(d.text).forEach(x => { if (!found.some(y => y.msg.slice(0, 40) === x.msg.slice(0, 40))) found.push(x); });
           }
-          stop(); box.innerHTML = found.length ? `<div class="mut">Checked by ${esc(via)}</div>` + found.map(card).join('') : (loc.length ? `<div class="note">The AI found nothing more${via ? ' (' + esc(via) + ')' : ''}.</div>` : '<div class="note">✅ No problems found.</div>');
-          $$('[data-ci]', sh).forEach(b => b.onclick = async () => { await put('inbox', { id: uid(), text: 'Fix: ' + b.dataset.ci, created: now(), done: false, kind: 'idea', work_id: w.id }); b.disabled = true; toast('Saved to Ideas'); });
+          stop(); const base = items.length; items = items.concat(found);
+          const rv = () => items.filter(f => f.quote && !f.style).length >= 2 ? `<button class="btn primary" id="rvw" style="margin-top:10px;width:100%">🪄 Fix them one by one</button>` : '';
+          box.innerHTML = found.length ? `<div class="mut">Checked by ${esc(via)}</div>` + found.map((f, i) => card(f, base + i)).join('') : (loc.length || sty.length ? `<div class="note">The AI found nothing more${via ? ' (' + esc(via) + ')' : ''}.</div>` : '<div class="note">✅ No problems found.</div>'); box.insertAdjacentHTML('beforeend', rv()); wire(); if ($('#rvw', sh)) $('#rvw', sh).onclick = () => { const L = items.filter(f => f.quote && !f.style); close(); setTimeout(() => reviewFixes(w, c, L), 250); };
         } catch (e) { stop(); errBox(box, e); }
         $('#ckg', sh).disabled = false;
       };
     });
+}
+function showHit(w, c, f) {
+  const root = $('.read'); if (!root) return toast('Open the chapter to see where it is.', true);
+  const m = hlQuote(root, f.quote); if (!m) return toast('I could not find that line in the chapter.', true);
+  hlBar(`<div class="hl-t">${esc(f.msg)}</div><div class="row" style="margin-top:8px"><button class="btn sm primary" id="hlf">🪄 Fix it</button><button class="btn sm" id="hlx">Close</button></div>`, (b, rm) => { $('#hlx', b).onclick = () => { rm(); $$('mark.hit').forEach(x => x.replaceWith(...x.childNodes)); }; $('#hlf', b).onclick = () => { rm(); startFix(w, c, f); }; });
+}
+function startFix(w, c, f) {
+  fixSheet(w, c, f, before => {
+    toast('Fixed'); vChapter(w.id, c.id);
+    setTimeout(() => hlBar(`<div class="hl-t">✅ Fixed. Your earlier version is kept in version history.</div><div class="row" style="margin-top:8px"><button class="btn sm" id="hlu">↩ Undo</button><button class="btn sm primary" id="hlc">🔎 Check again</button><button class="btn sm" id="hlx">Close</button></div>`, (b, rm) => {
+      $('#hlx', b).onclick = rm; $('#hlc', b).onclick = () => { rm(); checkSheet(w, c); };
+      $('#hlu', b).onclick = async () => { c.text = before; c.updated = now(); await saveWork(w, true); rm(); toast('Undone'); vChapter(w.id, c.id); };
+    }), 500);
+  });
 }
 async function recapText(w, c) {
   const d = await cloud({ prompt: `Summarise this chapter in two sentences (under 60 words) as story-so-far memory: who is involved, what changed, and any open thread. Plain prose only, no preamble.\n\n${(c.text || '').slice(0, 6000)}`, context: {}, max_tokens: 160 });
@@ -898,7 +1138,7 @@ function coverSheet(w) {
 
 /* ---------- backup and restore */
 async function makeBackup() {
-  const kv = {}; for (const k of ['styles', 'goal', 'log', 'prefs', 'human', 'size', 'rate', 'theme']) { const v = await kget(k, undefined); if (v !== undefined) kv[k] = v; }
+  const kv = {}; for (const k of ['styles', 'goal', 'log', 'prefs', 'human', 'size', 'rate', 'theme', 'autoscan', 'palette', 'pet']) { const v = await kget(k, undefined); if (v !== undefined) kv[k] = v; }
   return { kind: 'pocket-backup', v: 1, at: now(), works: await all('works'), assets: await all('assets'), universes: await all('universes'), inbox: await all('inbox'), kv };
 }
 async function restoreBackup(o) {
@@ -910,7 +1150,7 @@ async function restoreBackup(o) {
     else if (k === 'log') { const cur = await kget('log', {}); for (const d of Object.keys(kv.log || {})) cur[d] = Math.max(cur[d] || 0, kv.log[d]); await kset('log', cur); }
     else await kset(k, kv[k]);
   }
-  S.size = await kget('size', 18); S.rate = await kget('rate', 1); await loadPrefs(); applyTheme(await kget('theme', 'auto')); return n;
+  S.size = await kget('size', 18); S.rate = await kget('rate', 1); await loadPrefs(); applyTheme(await kget('theme', 'auto')); await loadPalette(); await loadPet(); return n;
 }
 function backupSheet() {
   modal(`<h2>☁️ Back up and restore</h2><p class="mut">One file with all your stories, assets, ideas, learned styles, goals and settings. Keep it in Files or iCloud Drive, or send it to yourself. Your Cloud token is never included.</p>
@@ -957,7 +1197,7 @@ async function voiceSheet() {
         try {
           const r = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': k } }); if (!r.ok) throw new Error(r.status === 401 ? 'That key was not accepted.' : 'ElevenLabs problem (' + r.status + ').');
           const j = await r.json(), list = (j.voices || []).sort((a, b) => a.name.localeCompare(b.name)); if (!list.length) throw new Error('No voices found on that account.');
-          $('#vs', sh).innerHTML = list.map(x => `<option value="${esc(x.voice_id)}" ${x.voice_id === v.id ? 'selected' : ''}>${esc(x.name)}${x.labels && (x.labels.accent || x.labels.description) ? ' · ' + esc([x.labels.gender, x.labels.accent, x.labels.description].filter(Boolean).join(', ')) : ''}</option>`).join(''); msg(list.length + ' voices loaded. Pick one and press Preview.');
+          kset('voicelist', list.map(x => ({ id: x.voice_id, name: x.name }))); $('#vs', sh).innerHTML = list.map(x => `<option value="${esc(x.voice_id)}" ${x.voice_id === v.id ? 'selected' : ''}>${esc(x.name)}${x.labels && (x.labels.accent || x.labels.description) ? ' · ' + esc([x.labels.gender, x.labels.accent, x.labels.description].filter(Boolean).join(', ')) : ''}</option>`).join(''); msg(list.length + ' voices loaded. Pick one and press Preview.');
         } catch (e) { msg(e.message || 'Could not load voices. Check your internet.', true); }
       };
       $('#vp', sh).onclick = async () => {
@@ -971,8 +1211,33 @@ async function voiceSheet() {
 }
 
 
+
+/* ---------- cloud health check */
+async function providerTest() {
+  modal(`<h2>🩺 AI provider check</h2><p class="mut">Sends one tiny test message to each AI service your cloud uses and shows which work. It uses almost none of your free allowance.</p><div id="pto"></div><button class="btn" data-a="x" style="margin-top:10px;width:100%">Close</button>`,
+    async (sh, close) => {
+      sh.addEventListener('click', e => { if (e.target.dataset && e.target.dataset.a) close(); });
+      const o = $('#pto', sh), stop = working(o, 'Testing each provider'); const cl = await kget('cloud', {});
+      try {
+        if (!cl.url || !cl.token) { const e = new Error('Set up the Cloud brain first: save the server address and token.'); throw e; }
+        const r = await fetch(cl.url + '/v1/providers/test', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cl.token }, body: '{}' }); let d = {}; try { d = await r.json(); } catch (e) { }
+        if (r.status === 404) throw new Error('Your cloud server is an older version without this test. Upload the newest server.py to your Render repo.');
+        if (!r.ok) throw new Error(d.error || ('The cloud answered with an error (' + r.status + ').'));
+        stop(); const L = d.results || [];
+        o.innerHTML = L.length ? L.map(x => `<div class="card"><div><b>${x.ok ? '✅' : '❌'} ${esc(x.name)}</b> <span class="mut">${esc(x.model || '')}${x.ok ? ' · ' + x.ms + ' ms' : ''}</span></div>${x.ok ? '' : `<div class="mut" style="word-break:break-word">${esc(x.error || '')}</div><div class="mut">${esc(providerHint(x.error || ''))}</div>`}</div>`).join('') + (L.some(x => x.ok) ? '<div class="note">At least one provider works, so writing will work.</div>' : '<div class="note bad">None are working right now.</div>') : '<div class="note bad">No providers are set up on the server. Add keys in Render, under Environment.</div>';
+      } catch (e) { stop(); if (e instanceof TypeError) e.message = 'Couldn’t reach the cloud. If Render was asleep, wait a minute and try again.'; errBox(o, e); }
+    });
+}
+function providerHint(e) {
+  if (/HTTP 401|HTTP 403/.test(e)) return 'The key was refused. Check the key in Render, under Environment.';
+  if (/HTTP 404/.test(e)) return 'The model name is no longer valid. A newer server file or providers.json may be needed.';
+  if (/HTTP 429/.test(e)) return 'You hit this service’s free limit for now. It recovers by itself.';
+  if (/HTTP 5\d\d/.test(e)) return 'The service is having trouble. Try again later.';
+  return '';
+}
+
 /* ---------- update check */
-const APP_VERSION = '1.9.3';
+const APP_VERSION = '1.9.6';
 const vnum = v => String(v).split('.').map(n => parseInt(n, 10) || 0), newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function reloadFresh() { try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { } try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { } location.reload(); }
 function updateSheet() {
@@ -988,6 +1253,192 @@ function updateSheet() {
     });
 }
 
+/* ---------- assets: auto-fill, races, and where each one is used */
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function namesOf(a, partCount) {
+  const n = [a.name].concat(a.aliases || []).map(x => String(x || '').trim()).filter(x => x.length >= 2);
+  if (a.type === 'character') String(a.name || '').split(/\s+/).forEach(p => { if (p.length >= 3 && /^\p{Lu}/u.test(p) && (!partCount || partCount[p.toLowerCase()] === 1)) n.push(p); });
+  return [...new Set(n)];
+}
+function charParts(list) { const m = {}; list.filter(a => a.type === 'character').forEach(a => { new Set(String(a.name || '').split(/\s+/).filter(p => p.length >= 3).map(p => p.toLowerCase())).forEach(p => { m[p] = (m[p] || 0) + 1; }); }); return m; }
+function mentionRe(a, parts) { const ns = namesOf(a, parts).sort((x, y) => y.length - x.length); return ns.length ? new RegExp('(?:^|[^\\p{L}\\p{N}])(' + ns.map(reEsc).join('|') + ')(?![\\p{L}\\p{N}])', 'giu') : null; }
+function usageFor(a, works, parts) {
+  const re = mentionRe(a, parts), out = []; if (!re) return out;
+  works.forEach(w => { const ch = []; w.chapters.forEach((c, i) => { re.lastIndex = 0; const m = (c.text || '').match(re); if (m && m.length) { re.lastIndex = 0; const f = re.exec(c.text); ch.push({ c, idx: i, n: m.length, first: f ? f[1] : a.name }); } }); if (ch.length) out.push({ w, ch, total: ch.reduce((x, y) => x + y.n, 0) }); });
+  return out;
+}
+function jumpTo(wid, cid, quote) { S.pendHit = quote || null; S.stack.push(() => vWork(wid)); nav(() => vChapter(wid, cid)); }
+async function autoLink(w) { const list = await all('assets'), parts = charParts(list), have = new Set(w.links || []); let n = 0; list.forEach(a => { if (!have.has(a.id) && usageFor(a, [w], parts).length) { (w.links = w.links || []).push(a.id); n++; } }); if (n) await saveWork(w, false); return n; }
+const AFIELDS = { character: 'age, role, appearance, personality, abilities, relationships', setting: 'kind, description, atmosphere, rules', creature: 'appearance, abilities, habitat, weaknesses', technology: 'function, how, limits, cost', weapon: 'appearance, power, wielder, limits', faction: 'goals, structure, methods, members', race: 'appearance, lifespan, abilities, culture, homeland, relations, weaknesses', detail: 'description, significance' };
+const akey = s => String(s || '').toLowerCase().replace(/^(the|a|an)\s+/, '').replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
+function parseAssetJson(txt) {
+  let t = String(txt || '').replace(/```(?:json)?/gi, ''); const a = t.indexOf('['), b = t.lastIndexOf(']'); if (a < 0 || b <= a) return [];
+  let arr; try { arr = JSON.parse(t.slice(a, b + 1)); } catch (e) { try { arr = JSON.parse(t.slice(a, b + 1).replace(/,\s*([\]}])/g, '$1')); } catch (e2) { return []; } }
+  return (Array.isArray(arr) ? arr : []).filter(x => x && typeof x.name === 'string' && x.name.trim().length > 1).slice(0, 20).map(x => ({ type: TYPES.some(t => t.id === x.type) ? x.type : 'detail', name: x.name.trim().slice(0, 80), aliases: (Array.isArray(x.aliases) ? x.aliases : []).map(s => String(s).trim().slice(0, 60)).filter(Boolean).slice(0, 6), summary: String(x.summary || '').trim().slice(0, 160), fields: x.fields && typeof x.fields === 'object' ? x.fields : {} }));
+}
+function mergeItem(list, item, src) {
+  const k = akey(item.name), ks = new Set([k].concat(item.aliases.map(akey)).filter(Boolean)); let hit = list.find(a => [a.name].concat(a.aliases || []).some(n => ks.has(akey(n))));
+  if (!hit && item.type === 'character') { const f = k.split(' ')[0]; if (f.length >= 3) { const c = list.filter(a => a.type === 'character' && (akey(a.name).split(' ')[0] === f)); if (c.length === 1 && (k.split(' ').length === 1 || akey(c[0].name).split(' ').length === 1 || akey(c[0].name) === k)) hit = c[0]; } }
+  const allowed = (TYPES.find(t => t.id === item.type) || { fields: [] }).fields.map(f => f.id);
+  if (hit) {
+    let ch = false; const fl = hit.fields = hit.fields || {};
+    allowed.forEach(f => { const v = item.fields[f]; if (v && typeof v === 'string' && !(fl[f] || '').trim()) { fl[f] = v.trim().slice(0, 400); ch = true; } });
+    if (!hit.summary && item.summary) { hit.summary = item.summary; ch = true; }
+    const have = new Set([hit.name].concat(hit.aliases || []).map(akey)); item.aliases.concat(akey(item.name) !== akey(hit.name) ? [item.name] : []).forEach(n => { if (!have.has(akey(n))) { (hit.aliases = hit.aliases || []).push(n); have.add(akey(n)); ch = true; } });
+    if (ch) { hit.updated = now(); hit.auto_seen = src; } return { a: hit, isNew: false, changed: ch };
+  }
+  const fields = {}; allowed.forEach(f => { const v = item.fields[f]; if (v && typeof v === 'string') fields[f] = v.trim().slice(0, 400); });
+  const a = { id: uid(), type: item.type, name: item.name, summary: item.summary, fields, notes: '', aliases: item.aliases.filter(n => akey(n) !== k), universe_id: '', auto: true, created: now(), updated: now(), auto_seen: src }; list.push(a); return { a, isNew: true, changed: true };
+}
+async function scanChapter(w, c, o) {
+  o = o || {}; const text = c.text || ''; if (words(text) < 40) return { added: [], updated: 0 };
+  const list = await all('assets'), known = list.map(a => a.name).slice(0, 60).join(', '), parts = checkChunks(text).slice(0, o.maxParts || 3), added = [], touched = new Set(); let upd = 0;
+  const kinds = Object.keys(AFIELDS).map(k => `${k}: ${AFIELDS[k]}`).join('; ');
+  for (let i = 0; i < parts.length; i++) {
+    if (i && o.pause) await new Promise(r => setTimeout(r, o.pause));
+    const d = await cloud({ prompt: `Read this story text and list its named people, places, creatures, magic or technology, weapons or items, factions (groups, orders, clans, armies, guilds), races or species, and other important named details.\nReturn ONLY a JSON array and nothing else. Each item: {"type":"character|setting|creature|technology|weapon|faction|race|detail","name":"main name","aliases":["other names or titles the text uses for it"],"summary":"one short line, under 110 characters","fields":{"key":"fact"}}\nFor "fields" use only these keys per type, and only facts the text states (never invent): ${kinds}.\nSkip generic things (a door, a street) and unnamed extras. At most 14 items.\n${known ? 'Already known (reuse these exact names if the text means them): ' + known + '\n' : ''}\nTEXT:\n${parts[i]}`, context: {}, max_tokens: 1400 });
+    parseAssetJson(d.text).forEach(it => { const r = mergeItem(list, it, { w: w.id, c: c.id }); if (r.isNew) added.push(r.a.name); if (r.changed && !touched.has(r.a.id)) { touched.add(r.a.id); if (!r.isNew) upd++; } });
+  }
+  for (const a of list) if (touched.has(a.id)) { await put('assets', a); if ((w.links || []).indexOf(a.id) < 0) (w.links = w.links || []).push(a.id); }
+  c.scan = { at: now(), words: words(text) }; await saveWork(w, false); return { added, updated: upd };
+}
+async function scanWork(w, o) {
+  o = o || {}; const res = { added: [], updated: 0 }; const todo = w.chapters.filter(c => words(c.text) >= 40 && (o.force || !c.scan || words(c.text) - (c.scan.words || 0) >= 150));
+  for (let i = 0; i < todo.length; i++) { if (o.progress) o.progress(i + 1, todo.length, todo[i]); const r = await scanChapter(w, todo[i], { maxParts: o.maxParts || 3, pause: 2500 }); res.added.push(...r.added); res.updated += r.updated; }
+  await autoLink(w); res.chapters = todo.length; return res;
+}
+async function autoScanAfterEdit(w, c) {
+  try {
+    if (S.scanning || (await kget('autoscan', true)) === false) return; const cl = await kget('cloud', {}); if (!cl.url || !cl.token) return;
+    if (words(c.text) < 80 || (c.scan && words(c.text) - (c.scan.words || 0) < 150)) { await autoLink(w); return; }
+    S.scanning = true; const r = await scanChapter(w, c, { maxParts: 2 }); await autoLink(w);
+    if (r.added.length) toast('✨ Added ' + r.added.length + ' asset' + (r.added.length > 1 ? 's' : '') + ': ' + r.added.slice(0, 3).join(', ') + (r.added.length > 3 ? '…' : '')); else if (r.updated) toast('✨ Updated ' + r.updated + ' asset' + (r.updated > 1 ? 's' : ''));
+  } catch (e) { /* quiet: it can be run by hand from the story's Assets button */ } finally { S.scanning = false; }
+}
+async function assetsSheet(w) {
+  const list = await all('assets'), parts = charParts(list), used = list.map(a => ({ a, u: usageFor(a, [w], parts) })).filter(x => x.u.length).sort((x, y) => y.u[0].total - x.u[0].total), auto = (await kget('autoscan', true)) !== false;
+  const grp = {}; used.forEach(x => (grp[x.a.type] = grp[x.a.type] || []).push(x));
+  modal(`<h2>🧩 Assets in this story</h2><p class="mut">Characters, places, creatures, factions, races and more found in your chapters, with how often each appears.</p>
+    <div class="row"><button class="btn primary" id="sca">✨ Find assets in this story</button><button class="btn" data-a="x">Close</button></div><div id="scp" class="mut"></div><div id="sco" style="margin:8px 0"></div>
+    <label style="display:flex;gap:8px;align-items:center;margin:8px 0"><input type="checkbox" id="sau" ${auto ? 'checked' : ''} style="width:auto"> Add assets automatically when I finish editing a chapter</label>
+    ${TYPES.filter(t => grp[t.id]).map(t => `<div class="sec">${esc(ASHORT[t.id] || t.label)}s</div>` + grp[t.id].map(x => `<div class="lrow tap" data-ao="${x.a.id}"><div class="meta"><div class="t">${esc(x.a.name)}${x.a.auto ? ' <span class="mut">· auto</span>' : ''}</div><div class="m">${x.u[0].total} mention${x.u[0].total > 1 ? 's' : ''} in ${x.u[0].ch.length} chapter${x.u[0].ch.length > 1 ? 's' : ''}</div></div></div>`).join('')).join('') || '<p class="mut">Nothing yet. Tap “Find assets in this story”.</p>'}`,
+    (sh, close) => {
+      sh.addEventListener('click', e => { if (e.target.dataset && e.target.dataset.a) close(); });
+      $('#sau', sh).onchange = e => kset('autoscan', e.target.checked); $$('[data-ao]', sh).forEach(r => r.onclick = () => { close(); nav(() => vAsset(r.dataset.ao)); });
+      $('#sca', sh).onclick = async () => {
+        const o = $('#sco', sh), stop = working(o, 'Reading your chapters'); $('#sca', sh).disabled = true; S.scanning = true;
+        try { const r = await scanWork(w, { force: true, maxParts: 3, progress: (i, n) => { $('#scp', sh).textContent = `Reading chapter ${i} of ${n}…`; } }); stop(); o.innerHTML = `<div class="note">✅ Added ${r.added.length}, updated ${r.updated}. ${r.added.length ? esc(r.added.slice(0, 6).join(', ')) : ''}</div>`; setTimeout(() => { if (!$('#sco', sh)) return; close(); assetsSheet(w); }, 1800); }
+        catch (e) { stop(); errBox(o, e); }
+        S.scanning = false; $('#sca', sh).disabled = false;
+      };
+    });
+}
+
+/* ---------- plot threads */
+async function threadsSheet(w) {
+  w.threads = w.threads || []; const open = () => w.threads.filter(t => t.s !== 'done'), n = i => w.chapters.length ? 'chapter ' + (i + 1) : '';
+  modal(`<h2>🧵 Plot threads</h2><p class="mut">Questions, promises and mysteries your story has raised and not yet answered. Tap one to mark it resolved.</p><div class="row"><input type="text" id="thn" placeholder="Add a thread, e.g. Who really took the Core?" style="flex:1"><button class="btn primary" id="tha">Add</button></div><div class="row" style="margin-top:8px"><button class="btn" id="thf">✨ Find threads with AI</button><button class="btn" data-a="x">Close</button></div><div id="tho" style="margin:8px 0"></div><div id="thl"></div>`,
+    (sh, close) => {
+      sh.addEventListener('click', e => { if (e.target.dataset && e.target.dataset.a) close(); });
+      const save = () => saveWork(w, false), draw = () => {
+        const L = w.threads.slice().sort((a, b) => (a.s === 'done') - (b.s === 'done')), late = w.chapters.length - 1;
+        $('#thl', sh).innerHTML = L.length ? L.map(t => `<div class="lrow"><div class="meta tap" data-tt="${t.id}"><div class="t" style="${t.s === 'done' ? 'text-decoration:line-through;opacity:.6' : ''}">${t.s === 'done' ? '✅' : '🧵'} ${esc(t.text)}</div><div class="m">${t.s === 'done' ? 'Resolved' : 'Open since ' + n(t.ch || 0) + ((late - (t.ch || 0)) >= 3 ? ' · ⚠ still open after ' + (late - (t.ch || 0)) + ' chapters' : '')}</div></div><button class="btn sm" data-td="${t.id}" aria-label="Delete">✕</button></div>`).join('') : '<p class="mut">No threads yet.</p>';
+        $$('[data-tt]', sh).forEach(b => b.onclick = async () => { const t = w.threads.find(x => x.id === b.dataset.tt); t.s = t.s === 'done' ? 'open' : 'done'; await save(); draw(); });
+        $$('[data-td]', sh).forEach(b => b.onclick = async () => { w.threads = w.threads.filter(x => x.id !== b.dataset.td); await save(); draw(); });
+      };
+      const add = async txt => { txt = String(txt).trim().slice(0, 200); if (!txt || w.threads.some(t => akey(t.text) === akey(txt))) return false; w.threads.push({ id: uid(), text: txt, s: 'open', ch: Math.max(0, w.chapters.length - 1) }); return true; };
+      $('#tha', sh).onclick = async () => { if (await add($('#thn', sh).value)) { $('#thn', sh).value = ''; await save(); draw(); } };
+      $('#thf', sh).onclick = async () => {
+        const o = $('#tho', sh), stop = working(o, 'Reading your story'); $('#thf', sh).disabled = true;
+        try {
+          const body = w.chapters.map((c, i) => `Chapter ${i + 1}: ${(c.summary || (c.text || '').slice(0, 700))}`).join('\n').slice(-3500), tail = (w.chapters[w.chapters.length - 1].text || '').slice(-2000);
+          const d = await cloud({ prompt: `List the unresolved plot threads in this story: questions raised, promises made, mysteries and set-ups that have not been paid off yet. Return ONLY a JSON array of up to 8 short strings (each under 100 characters), most important first.\n\nSTORY SO FAR:\n${body}\n\nLATEST TEXT:\n${tail}`, context: {}, max_tokens: 500 });
+          const a = d.text.indexOf('['), b = d.text.lastIndexOf(']'); let arr = []; try { arr = JSON.parse(d.text.slice(a, b + 1)); } catch (e) { arr = d.text.split(/\n+/).map(x => x.replace(/^[-*\d.)\s"]+|[",]+$/g, '')).filter(x => x.length > 5); }
+          let k = 0; for (const t of arr) if (typeof t === 'string' && await add(t)) k++; await save(); stop(); o.innerHTML = `<div class="note">${k ? 'Added ' + k + ' thread' + (k > 1 ? 's' : '') + '.' : 'Nothing new found.'}</div>`; draw();
+        } catch (e) { stop(); errBox(o, e); }
+        $('#thf', sh).disabled = false;
+      };
+      draw();
+    });
+}
+/* ---------- outline and beats */
+function outlineSheet(w) {
+  w.outline = w.outline || [];
+  modal(`<h2>🗺️ Outline</h2><p class="mut">Plan your chapters as beats. Each beat shows how far the matching chapter has got toward its word target.</p><div class="row"><button class="btn primary" id="otn">＋ Add a beat</button><button class="btn" id="ots">✨ Suggest</button><input type="number" id="otk" value="8" min="2" max="30" style="width:76px;flex:none" aria-label="How many chapters"><button class="btn" data-a="x">Close</button></div><div id="oto" style="margin:8px 0"></div><div id="otl2"></div>`,
+    (sh, close) => {
+      sh.addEventListener('click', e => { if (e.target.dataset && e.target.dataset.a) close(); });
+      const save = () => saveWork(w, false), draw = () => {
+        $('#otl2', sh).innerHTML = w.outline.length ? w.outline.map((b, i) => { const c = w.chapters[i], have = c ? words(c.text) : 0, pct = Math.min(100, Math.round(have / (b.target || 1000) * 100)); return `<div class="card"><div><b>${i + 1}. ${esc(b.title)}</b></div><div class="mut">${esc(b.beat || '')}</div><div class="mut" style="margin:4px 0">${have.toLocaleString()} / ${(b.target || 1000).toLocaleString()} words${c ? '' : ' · no chapter yet'}</div><div style="height:6px;background:var(--line);border-radius:3px"><div style="width:${pct}%;height:6px;background:var(--acc);border-radius:3px"></div></div><div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px"><button class="btn sm primary" data-ow="${i}">✨ Write this beat</button><button class="btn sm" data-oe="${i}">Edit</button><button class="btn sm" data-ou="${i}">↑</button><button class="btn sm" data-od="${i}">↓</button><button class="btn sm" data-ox="${i}">✕</button></div></div>`; }).join('') + `<button class="btn" id="otc" style="width:100%;margin-top:8px">Create the missing chapters</button>` : '<p class="mut">No beats yet. Add one, or let the AI suggest an outline from your story notes.</p>';
+        $$('[data-ox]', sh).forEach(b => b.onclick = async () => { w.outline.splice(+b.dataset.ox, 1); await save(); draw(); });
+        $$('[data-ou]', sh).forEach(b => b.onclick = async () => { const i = +b.dataset.ou; if (i > 0) { [w.outline[i - 1], w.outline[i]] = [w.outline[i], w.outline[i - 1]]; await save(); draw(); } });
+        $$('[data-od]', sh).forEach(b => b.onclick = async () => { const i = +b.dataset.od; if (i < w.outline.length - 1) { [w.outline[i + 1], w.outline[i]] = [w.outline[i], w.outline[i + 1]]; await save(); draw(); } });
+        $$('[data-oe]', sh).forEach(b => b.onclick = () => edit(+b.dataset.oe));
+        $$('[data-ow]', sh).forEach(b => b.onclick = async () => { const i = +b.dataset.ow; await mkChapters(i + 1); close(); setTimeout(() => writeSheet(w, w.chapters[i], `Chapter ${i + 1}: ${w.outline[i].title}. ${w.outline[i].beat || ''}`), 250); });
+        if ($('#otc', sh)) $('#otc', sh).onclick = async () => { const k = await mkChapters(w.outline.length); toast(k ? 'Created ' + k + ' chapter' + (k > 1 ? 's' : '') : 'All chapters exist'); draw(); };
+      };
+      const mkChapters = async upto => { let k = 0; while (w.chapters.length < upto) { const i = w.chapters.length; w.chapters.push({ id: uid(), title: (w.outline[i] || {}).title || 'Chapter ' + (i + 1), text: '', created: now(), updated: now() }); k++; } if (k) await save(); return k; };
+      const edit = i => { const b = i >= 0 ? w.outline[i] : { title: '', beat: '', target: 1500 };
+        $('#oto', sh).innerHTML = `<div class="card"><label>Beat title</label><input type="text" id="oi1" value="${esc(b.title)}" placeholder="e.g. The harbour heist"><label>What happens?</label><textarea id="oi2" style="min-height:60px">${esc(b.beat || '')}</textarea><label>Word target</label><input type="number" id="oi3" value="${b.target || 1500}"><div class="row" style="margin-top:8px"><button class="btn primary" id="ois">Save</button><button class="btn" id="oic">Cancel</button></div></div>`;
+        $('#oic', sh).onclick = () => { $('#oto', sh).innerHTML = ''; };
+        $('#ois', sh).onclick = async () => { const t = $('#oi1', sh).value.trim(); if (!t) return toast('Give the beat a title.', true); const nb = { title: t.slice(0, 80), beat: $('#oi2', sh).value.trim().slice(0, 400), target: Math.max(200, parseInt($('#oi3', sh).value, 10) || 1500) }; if (i >= 0) w.outline[i] = nb; else w.outline.push(nb); await save(); $('#oto', sh).innerHTML = ''; draw(); }; };
+      $('#otn', sh).onclick = () => edit(-1);
+      $('#ots', sh).onclick = async () => {
+        const n = Math.min(30, Math.max(2, parseInt($('#otk', sh).value, 10) || 8)), o = $('#oto', sh), stop = working(o, 'Planning'); $('#ots', sh).disabled = true;
+        try { const d = await cloud({ prompt: `Suggest an outline of exactly ${n} chapters for this story${w.outline.length ? ', continuing after the beats already planned' : ''}. Return ONLY a JSON array; each item {"title":"short chapter title","beat":"one or two sentences on what happens","target":1500}. Build on what is already written; do not repeat it.`, context: await ctxFor(w, null, true), max_tokens: 1500 });
+          const a = d.text.indexOf('['), b = d.text.lastIndexOf(']'); let arr = []; try { arr = JSON.parse(d.text.slice(a, b + 1)).filter(x => x && x.title).slice(0, 30); } catch (e) { } if (!arr.length) throw new Error('The AI did not return an outline. Try again.');
+          arr.forEach(x => w.outline.push({ title: String(x.title).slice(0, 80), beat: String(x.beat || '').slice(0, 300), target: Math.max(200, parseInt(x.target, 10) || 1500) })); await save(); stop(); o.innerHTML = ''; draw();
+        } catch (e) { stop(); errBox(o, e); }
+        $('#ots', sh).disabled = false;
+      };
+      draw();
+    });
+}
+/* ---------- bookmarks and highlights */
+function bookmarksSheet(w) {
+  w.marks = w.marks || [];
+  modal(`<h2>🔖 Bookmarks and highlights</h2><p class="mut">Select words while reading a chapter to highlight them or bookmark the spot. Tap one to jump back.</p><div id="bml"></div><button class="btn" data-a="x" style="margin-top:10px;width:100%">Close</button>`,
+    (sh, close) => {
+      sh.addEventListener('click', e => { if (e.target.dataset && e.target.dataset.a) close(); });
+      const draw = () => { const L = w.marks.slice().sort((a, b) => b.at - a.at); $('#bml', sh).innerHTML = L.length ? L.map(m => { const c = w.chapters.find(x => x.id === m.c); return `<div class="lrow"><div class="meta tap" data-bj="${m.id}"><div class="t">${m.kind === 'highlight' ? '🖍' : '🔖'} ${esc(m.quote.length > 90 ? m.quote.slice(0, 90) + '…' : m.quote)}</div><div class="m">${esc(c ? c.title : 'Chapter')}${m.note ? ' · ' + esc(m.note) : ''}</div></div><button class="btn sm" data-bd="${m.id}" aria-label="Delete">✕</button></div>`; }).join('') : '<p class="mut">Nothing saved yet.</p>';
+        $$('[data-bj]', sh).forEach(b => b.onclick = () => { const m = w.marks.find(x => x.id === b.dataset.bj); close(); setTimeout(() => jumpTo(w.id, m.c, m.quote), 250); });
+        $$('[data-bd]', sh).forEach(b => b.onclick = async () => { w.marks = w.marks.filter(x => x.id !== b.dataset.bd); await saveWork(w, false); draw(); }); };
+      draw();
+    });
+}
+function applyMarks(w, c) { (w.marks || []).filter(m => m.c === c.id && m.kind === 'highlight').forEach(m => { try { hlQuote($('.read'), m.quote, 'hlt', false); } catch (e) { } }); }
+function wireSelection(w, c) {
+  const old = S.selFn; if (old) document.removeEventListener('selectionchange', old);
+  const bar = () => document.getElementById('selbar');
+  S.selFn = () => {
+    const sel = window.getSelection(), root = $('.read'); let b = bar();
+    if (!root || !sel || sel.isCollapsed || !root.contains(sel.anchorNode) || sel.toString().trim().length < 3 || sel.toString().length > 500) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.id = 'selbar'; b.innerHTML = '<button class="btn sm primary" id="sbh">🖍 Highlight</button><button class="btn sm" id="sbb">🔖 Bookmark</button>'; document.body.appendChild(b); }
+    const q = sel.toString().trim().replace(/\s+/g, ' ');
+    $('#sbh').onmousedown = $('#sbh').ontouchstart = e => e.preventDefault(); $('#sbb').onmousedown = $('#sbb').ontouchstart = e => e.preventDefault();
+    $('#sbh').onclick = async () => { w.marks = w.marks || []; w.marks.push({ id: uid(), kind: 'highlight', c: c.id, quote: q, note: '', at: now() }); await saveWork(w, false); sel.removeAllRanges(); b.remove(); try { hlQuote($('.read'), q, 'hlt', false); } catch (e) { } toast('Highlighted'); };
+    $('#sbb').onclick = async () => { const note = await ask('Bookmark', 'A note (optional)', ''); w.marks = w.marks || []; w.marks.push({ id: uid(), kind: 'bookmark', c: c.id, quote: q, note: note || '', at: now() }); await saveWork(w, false); sel.removeAllRanges(); b.remove(); toast('Bookmarked'); };
+  };
+  document.addEventListener('selectionchange', S.selFn);
+}
+/* ---------- search everything */
+function searchSheet() {
+  modal(`<h2>🔎 Search</h2><input type="search" id="sq" placeholder="Search stories, chapters, assets, ideas…" autocomplete="off" style="width:100%"><div id="sr" style="margin-top:10px"></div><button class="btn" data-a="x" style="margin-top:10px;width:100%">Close</button>`,
+    (sh, close) => {
+      sh.addEventListener('click', e => { if (e.target.dataset && e.target.dataset.a) close(); }); let t = null; setTimeout(() => $('#sq', sh).focus(), 300);
+      const snip = (txt, i, n) => { const a = Math.max(0, i - 40); return (a ? '…' : '') + txt.slice(a, i + n + 60).replace(/\s+/g, ' ') + '…'; };
+      const run = async () => {
+        const q = $('#sq', sh).value.trim(), o = $('#sr', sh); if (q.length < 2) { o.innerHTML = ''; return; } const ql = q.toLowerCase(), R = [];
+        const ws = await all('works'), as = await all('assets'), ib = await all('inbox');
+        ws.forEach(w => { if ((w.title || '').toLowerCase().includes(ql)) R.push({ k: 'Story', t: w.title, m: '', go: () => nav(() => vWork(w.id)) }); w.chapters.forEach(c => { const tx = c.text || '', lo = tx.toLowerCase(); let i = lo.indexOf(ql), k = 0; while (i >= 0 && k < 2) { R.push({ k: 'Chapter', t: w.title + ' · ' + c.title, m: snip(tx, i, q.length), go: () => jumpTo(w.id, c.id, tx.slice(i, i + q.length)) }); k++; i = lo.indexOf(ql, i + q.length); } }); });
+        as.forEach(a => { const hay = [a.name, a.summary, a.notes, (a.aliases || []).join(' '), Object.values(a.fields || {}).join(' ')].join(' ').toLowerCase(); if (hay.includes(ql)) R.push({ k: ASHORT[a.type] || 'Asset', t: a.name, m: a.summary || '', go: () => { S.tab = 'assets'; show('assets'); nav(() => vAsset(a.id)); } }); });
+        ib.forEach(x => { if ((x.text || '').toLowerCase().includes(ql)) R.push({ k: 'Idea', t: x.text.slice(0, 90), m: '', go: () => show('ideas') }); });
+        o.innerHTML = R.length ? R.slice(0, 40).map((r, i) => `<div class="lrow tap" data-rs="${i}"><div class="meta"><div class="t">${esc(r.t)}</div><div class="m">${esc(r.k)}${r.m ? ' · ' + esc(r.m) : ''}</div></div></div>`).join('') : '<p class="mut">Nothing found.</p>';
+        $$('[data-rs]', sh).forEach(b => b.onclick = () => { const r = R[+b.dataset.rs]; close(); setTimeout(r.go, 250); });
+      };
+      $('#sq', sh).oninput = () => { clearTimeout(t); t = setTimeout(run, 250); };
+    });
+}
+
 /* ---------- first run + start */
 function intro() {
   modal(`<h2>Welcome to Pocket</h2><p>Read your stories (even aloud), jot ideas, build characters with photos, and write on the go. It all works with no internet.</p><p>To move work between this phone and your laptop, use <b>Sync</b>: one encrypted file, one passphrase, nothing uploaded anywhere.</p><div class="note">The AI writer lives on your laptop. From here you can queue a request and it runs at the next sync.</div><button class="btn primary" data-a="x">Let’s go</button>`,
@@ -995,7 +1446,7 @@ function intro() {
 }
 async function start() {
   try { await openDB(); } catch (e) { S.mem = true; }
-  S.size = await kget('size', 18); S.rate = await kget('rate', 1); applyTheme(await kget('theme', 'auto')); await loadPrefs();
+  S.size = await kget('size', 18); S.rate = await kget('rate', 1); applyTheme(await kget('theme', 'auto')); await loadPalette(); loadPet(); await loadPrefs();
   { let rt = 0; $('#view').addEventListener('scroll', () => { if (!S.cur) return; clearTimeout(rt); rt = setTimeout(() => { const v = $('#view'), m = v.scrollHeight - v.clientHeight; if (S.cur) kset('resume', { w: S.cur.w, c: S.cur.c, r: m > 0 ? v.scrollTop / m : 0, at: now(), rd: 0 }); }, 400); }); }
   $$('#tabs button').forEach(b => b.onclick = () => show(b.dataset.tab)); $('#back').onclick = pop;
   show('stories');
