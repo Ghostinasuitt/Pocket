@@ -592,7 +592,7 @@ function renderResult(r) {
 /* ---------- settings */
 async function vSettings() {
   setBar('More'); const wk = await all('works'); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {});
-  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.6</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.7</span><button class="btn light sm" id="gosync">Sync</button></div></div>
     <div class="sec">Writing</div>
     <div class="mrow tap" id="lab"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2"/><path d="M9 8h6M9 12h4"/></svg><span>Style Lab</span>${CHEV}</div>
     <div class="mrow tap" id="gl"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12h.01"/></svg><span>Writing goal</span>${CHEV}</div>
@@ -609,7 +609,7 @@ async function vSettings() {
     <div class="card"><h3>Install on your home screen</h3><p class="mut">iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome menu → <b>Install app</b>. After that it opens like a normal app, with no internet needed.</p><button class="btn" id="pst">Ask the phone to keep my data safe</button><div class="mut" id="pstn"></div></div>
     <div class="card"><h3>Safety copies</h3><p class="mut">A copy is made automatically before each sync (last 3 are kept).</p>${bs.map(b => `<div class="row sp"><span class="mut">${new Date(b.at * 1000).toLocaleString()} · ${esc(b.reason)}</span><button class="btn sm" data-rs="${b.id}">Restore</button></div>`).join('') || '<span class="mut">None yet.</span>'}<button class="btn" id="bk" style="margin-top:8px">Make a copy now</button></div>
     <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><div class="row" style="margin-top:8px"><button class="btn" id="cs">Save</button><button class="btn" id="ctest">🩺 Test my AI providers</button></div></div>
-    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.6. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
+    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.7. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
   $('#pal').onclick = paletteSheet; $('#pets').onclick = petSheet; $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#srch').onclick = searchSheet; $('#bku').onclick = backupSheet;
   $('#gosync').onclick = () => show('sync');
   $('#th').onchange = async e => { await kset('theme', e.target.value); applyTheme(e.target.value); }; $('#rt').onchange = e => { S.rate = parseFloat(e.target.value); kset('rate', S.rate); };
@@ -671,15 +671,20 @@ const EYEW = { green: '#2f9a55', blue: '#3a78d0', brown: '#6a4328', grey: '#8a96
 const CLOTHW = { red: '#c0392b', crimson: '#a8283c', blue: '#3a6fd0', navy: '#2a3f8a', green: '#3a8a55', black: '#35343f', white: '#e8e6e2', grey: '#808894', gray: '#808894', purple: '#7a55c0', violet: '#7a55c0', gold: '#c8a030', golden: '#c8a030', yellow: '#d8b830', orange: '#d8782a', pink: '#d8689a', brown: '#7a5535', teal: '#2a9a94', silver: '#aab4c4', crimson2: '#a8283c' };
 function charLook(a) {
   const f = a.fields || {}, t = [f.appearance, a.summary, f.role].filter(Boolean).join('. ').toLowerCase(); let h = 0; for (const ch of String(a.name || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  const cols = Object.keys(CLOTHW), dflt = cols[h % cols.length];
+  const cols = Object.keys(CLOTHW), dflt = cols[h % cols.length], dflt2 = cols[(h >> 3) % cols.length];
   const word = (re, map) => { const m = t.match(re); return m && map[m[1]] ? map[m[1]] : null; };
   const hair = word(/(\w+)[ -]+(?:hair|haired)\b/, HAIRW) || word(/hair[^.]{0,24}?\b(black|brown|blond|blonde|golden|red|ginger|auburn|white|grey|gray|silver|blue|pink|green|purple|violet)\b/, HAIRW) || ['#2a2430', '#6a4328', '#e8c46a', '#c4492a'][h % 4];
-  const eye = word(/(\w+)[ -]+eyes?\b/, EYEW) || word(/eyes?[^.]{0,20}?\b(green|blue|brown|grey|gray|amber|golden|hazel|red|violet|purple|black|silver|yellow)\b/, EYEW) || '#2a2730';
+  const eye = word(/(\w+)[ -]+eyes?\b/, EYEW) || word(/eyes?[^.]{0,20}?\b(green|blue|brown|grey|gray|amber|golden|hazel|red|violet|purple|black|silver|yellow)\b/, EYEW) || '#2f9a55';
   let skin = '#efc3a2'; if (/\b(pale|fair|ashen)\b/.test(t)) skin = '#f6d8c5'; else if (/\b(tan|olive|bronze)/.test(t)) skin = '#d9a173'; else if (/\b(dark[- ]skin|brown[- ]skin|ebony|deep[- ]brown skin)/.test(t) || /\bdark(?:ly)? (?:complexion|skinned)/.test(t)) skin = '#8a5632'; else if (/\bbrown(?:ed)?\b[^.]{0,12}\bskin/.test(t)) skin = '#a8693f';
-  const cloth = word(/\b(\w+)[ -]+(?:coat|cloak|robe|dress|armou?r|jacket|shirt|tunic|uniform|hoodie|cape|vest|gown|scarf)s?\b/, CLOTHW) || CLOTHW[dflt];
-  return { hair, eye, skin, cloth, long: /\b(long|braid|ponytail|waist-length|flowing)\b[^.]{0,20}hair|\bhair[^.]{0,20}\b(long|braid|ponytail)/.test(t) || /\b(she|her)\b/.test(t) && !/short hair/.test(t) && h % 2 === 0 };
+  const cloth = word(/\b(\w+)[ -]+(?:coat|robe|dress|armou?r|jacket|shirt|tunic|uniform|hoodie|vest|gown)s?\b/, CLOTHW) || CLOTHW[dflt];
+  const accent = word(/\b(\w+)[ -]+(?:cloak|cape|scarf|hat|cap|hood|sash)s?\b/, CLOTHW) || CLOTHW[dflt2];
+  const lng = /\b(long|braid|ponytail|waist-length|flowing)\b[^.]{0,20}hair|\bhair[^.]{0,20}\b(long|braid|ponytail)/.test(t);
+  const style = /bald|shaved head/.test(t) ? 'bald' : /\bponytail\b/.test(t) ? 'ponytail' : /\b(bun|topknot)\b/.test(t) ? 'bun' : /\bspik(y|ed)\b/.test(t) ? 'spiky' : (lng || (/\b(she|her)\b/.test(t) && !/short hair/.test(t) && h % 2 === 0)) ? 'long' : 'short';
+  return { hair, eye, skin, cloth, accent, pants: '#3a3a52', hairStyle: style === 'bald' ? 'short' : style, bald: style === 'bald', cloak: /\b(cloak|cape|mantle)\b/.test(t), hat: /\b(witch|wizard|mage|sorcer)/.test(t) || /\bpointed hat\b/.test(t) ? 'wizard' : /\b(cap|hood|beret)\b/.test(t) ? 'cap' : '', glasses: /\b(glasses|spectacles|monocle)\b/.test(t), scarf: /\bscarf\b/.test(t), ears: /\b(elf|elven|elvish)\b/.test(t) ? 'elf' : '', horns: /\b(horns?|demon|oni)\b/.test(t), belt: true, item: /\b(sword|blade|katana)\b/.test(t) ? 'sword' : /\b(staff|wand)\b/.test(t) ? 'staff' : '' };
 }
-const PETCFG = { on: true, kind: 'cat', fur: 'ginger', name: 'Mochi', size: 4, energy: 'normal', where: 'both', follow: 'chapter' };
+function charTraits(a) { const f = a.fields || {}, t = [f.personality, f.role, a.summary].filter(Boolean).join(' ').toLowerCase(); return { lively: /\b(energetic|cheerful|playful|reckless|bold|loud|excitable|mischiev)/.test(t), calm: /\b(calm|quiet|shy|gentle|reserved|stoic|serene)/.test(t), reads: /\b(scholar|bookish|reader|librarian|wizard|mage|studious|clever|scribe|writer)/.test(t), aloof: /\b(cold|cruel|aloof|hostile|ruthless|villain|menacing|dangerous|vampire|assassin)/.test(t) }; }
+const PETCFG = { on: true, mode: 'pet', species: 'cat', fur: 'ginger', name: 'Mochi', size: 3, energy: 'normal', where: 'both', follow: 'chapter', withPet: true, season: true };
+function petMigrate(c) { c = Object.assign({}, c); if (c.kind && !c.mode) { c.mode = c.kind === 'character' ? 'character' : 'pet'; delete c.kind; if (c.size > 3) c.size = 3; } return c; }
 let PCACHE = { k: '', v: null };
 async function petProvide(scope) {
   const cur = S.cur; if (!cur) return null; const w = await get('works', cur.w); if (!w) return null;
@@ -687,30 +692,37 @@ async function petProvide(scope) {
   if (PCACHE.k === key) return PCACHE.v;
   const list = (await all('assets')).filter(a => a.type === 'character'); const parts = charParts(list); let best = null, bn = 0;
   for (const a of list) { const re = mentionRe(a, parts); if (!re) continue; const n = (text.match(re) || []).length; if (n > bn) { bn = n; best = a; } }
-  const v = best ? { name: best.name, look: charLook(best) } : { name: 'Storyteller', look: charLook({ name: w.title || 'Story', fields: {}, summary: '' }) };
+  const v = best ? { name: best.name, look: charLook(best), traits: charTraits(best) } : { name: 'Storyteller', look: charLook({ name: w.title || 'Story', fields: {}, summary: '' }), traits: {} };
   PCACHE = { k: key, v }; return v;
 }
 async function petSheet() {
-  const c = Object.assign({}, PETCFG, await kget('pet', {})), old = Object.assign({}, c);
+  const c = petMigrate(Object.assign({}, PETCFG, await kget('pet', {}))), old = Object.assign({}, c), PP = window.PocketPet;
   const opt = (arr, cur) => arr.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`).join('');
-  const furs = Object.keys(window.PocketPet.FUR);
-  modal(`<h3>Pixel companion</h3><p class="mut">A tiny pixel friend who wanders along the bottom of your reading and writing pages. It never blocks taps or typing. Tap it to say hi.</p>
+  const furHtml = () => Object.keys(PP.COATS[c.species]).map(f => { const k = PP.COATS[c.species][f]; return `<button class="fur ${f === c.fur ? 'on' : ''}" data-f="${f}" style="background:linear-gradient(135deg,${k.L[0]} 55%,${k.L[1] === k.L[0] ? k.L[2] : k.L[1]} 55%)" aria-label="${k.name}"></button>`; }).join('');
+  modal(`<h3>Pixel companion</h3><p class="mut">A tiny pixel friend who wanders your pages. It never blocks taps or typing. Tap it to say hi; press and hold to pet it.</p>
+    <canvas id="ppv" style="display:block;margin:6px auto;image-rendering:pixelated"></canvas>
     <div class="row sp"><span>Show companion</span><input type="checkbox" id="pon" ${c.on ? 'checked' : ''} style="width:22px;height:22px"></div>
-    <label>Who is it?</label><select id="pk">${opt([['cat', 'A pixel cat'], ['character:chapter', 'Main character of this chapter'], ['character:book', 'Main character of this book']], c.kind === 'cat' ? 'cat' : 'character:' + c.follow)}</select>
-    <div id="pfw" ${c.kind === 'cat' ? '' : 'hidden'}><p class="mut" style="margin:8px 0 0">It reads your chapter, finds the character mentioned most, and dresses the sprite from their Assets page (hair, eyes, clothes). Add looks to a character's Appearance to change how it looks.</p></div>
-    <div id="pfur" ${c.kind === 'cat' ? '' : 'hidden'}><label>Fur</label><div class="furs">${furs.map(f => `<button class="fur ${f === c.fur ? 'on' : ''}" data-f="${f}" style="background:${window.PocketPet.FUR[f].b}" aria-label="${f}"></button>`).join('')}</div><label>Name</label><input id="pnm" value="${esc(c.name)}" maxlength="16"></div>
-    <label>Size</label><select id="psz">${opt([[3, 'Small'], [4, 'Medium'], [5, 'Large']], c.size)}</select>
+    <label>Who is it?</label><select id="pk">${opt([['pet', 'A pixel pet'], ['character:chapter', 'Main character of this chapter'], ['character:book', 'Main character of this book']], c.mode === 'pet' ? 'pet' : 'character:' + c.follow)}</select>
+    <div id="pfw" ${c.mode === 'pet' ? 'hidden' : ''}><p class="mut" style="margin:8px 0 0">It reads your chapter, finds the character mentioned most, and dresses the sprite from their Assets page (hair, eyes, clothes, hats, cloaks, glasses…). Add those looks to the Appearance field to change it.</p><div class="row sp" style="margin-top:8px"><span>Bring a pet along</span><input type="checkbox" id="pwp" ${c.withPet ? 'checked' : ''} style="width:22px;height:22px"></div></div>
+    <label>Pet</label><select id="psp">${opt(Object.keys(PP.SPECIES).map(k => [k, PP.SPECIES[k]]), c.species)}</select>
+    <label>Fur</label><div class="furs" id="pfur">${furHtml()}</div>
+    <label>Pet's name</label><input id="pnm" value="${esc(c.name)}" maxlength="16">
+    <label>Size</label><select id="psz">${opt([[2, 'Small'], [3, 'Medium'], [4, 'Large']], c.size)}</select>
     <label>How lively</label><select id="pen">${opt([['calm', 'Calm (naps a lot)'], ['normal', 'Normal'], ['playful', 'Playful']], c.energy)}</select>
-    <label>Where</label><select id="pwh">${opt([['both', 'Reading and writing'], ['reading', 'Reading only'], ['writing', 'Writing only']], c.where)}</select>
+    <label>Where</label><select id="pwh">${opt([['both', 'Reading and writing'], ['reading', 'Reading only'], ['writing', 'Writing only'], ['everywhere', 'Everywhere in the app']], c.where)}</select>
+    <div class="row sp" style="margin-top:8px"><span>Festive hats in December</span><input type="checkbox" id="pse" ${c.season ? 'checked' : ''} style="width:22px;height:22px"></div>
     <div class="row sp" style="margin-top:12px"><button class="btn" data-a="c">Cancel</button><button class="btn primary" data-a="s">Save</button></div>`, (sheet, close) => {
-    const live = () => { const k = sheet.querySelector('#pk').value; c.on = sheet.querySelector('#pon').checked; c.kind = k === 'cat' ? 'cat' : 'character'; if (k !== 'cat') c.follow = k.split(':')[1]; c.name = (sheet.querySelector('#pnm').value || 'Mochi').trim(); c.size = +sheet.querySelector('#psz').value; c.energy = sheet.querySelector('#pen').value; c.where = sheet.querySelector('#pwh').value; sheet.querySelector('#pfw').hidden = c.kind === 'cat'; sheet.querySelector('#pfur').hidden = c.kind !== 'cat'; window.PocketPet.apply(c); };
+    const prev = () => { const cv = sheet.querySelector('#ppv'); try { PP.preview(cv, { kind: 'pet', species: c.species, fur: c.fur, pose: 'sit', scale: 3 }); } catch (e) { } };
+    const live = () => { const k = sheet.querySelector('#pk').value; c.on = sheet.querySelector('#pon').checked; c.mode = k === 'pet' ? 'pet' : 'character'; if (k !== 'pet') c.follow = k.split(':')[1]; c.withPet = sheet.querySelector('#pwp').checked; c.name = (sheet.querySelector('#pnm').value || 'Mochi').trim(); c.size = +sheet.querySelector('#psz').value; c.energy = sheet.querySelector('#pen').value; c.where = sheet.querySelector('#pwh').value; c.season = sheet.querySelector('#pse').checked; sheet.querySelector('#pfw').hidden = c.mode === 'pet'; prev(); PP.apply(c); };
     sheet.querySelectorAll('select,input').forEach(x => { x.onchange = live; x.oninput = live; });
-    sheet.querySelectorAll('.fur').forEach(b => b.onclick = () => { c.fur = b.dataset.f; sheet.querySelectorAll('.fur').forEach(x => x.classList.toggle('on', x === b)); live(); });
-    sheet.querySelector('[data-a=c]').onclick = () => { window.PocketPet.apply(old); close(); };
-    sheet.querySelector('[data-a=s]').onclick = async () => { live(); Object.assign(PETCFG, c); await kset('pet', c); close(); toast(c.on ? (c.kind === 'cat' ? c.name + ' is on the page' : 'Companion saved') : 'Companion hidden'); };
+    const wireFur = () => sheet.querySelectorAll('.fur').forEach(b => b.onclick = () => { c.fur = b.dataset.f; sheet.querySelectorAll('.fur').forEach(x => x.classList.toggle('on', x === b)); live(); });
+    sheet.querySelector('#psp').onchange = () => { c.species = sheet.querySelector('#psp').value; c.fur = Object.keys(PP.COATS[c.species])[0]; sheet.querySelector('#pfur').innerHTML = furHtml(); wireFur(); live(); };
+    wireFur(); prev();
+    sheet.querySelector('[data-a=c]').onclick = () => { PP.apply(old); close(); };
+    sheet.querySelector('[data-a=s]').onclick = async () => { live(); Object.assign(PETCFG, c); await kset('pet', c); close(); toast(c.on ? (c.mode === 'pet' ? c.name + ' is on the page' : 'Companion saved') : 'Companion hidden'); };
   });
 }
-async function loadPet() { Object.assign(PETCFG, await kget('pet', {})); if (window.PocketPet) { window.PocketPet.provide = petProvide; window.PocketPet.start(PETCFG); } }
+async function loadPet() { Object.assign(PETCFG, petMigrate(await kget('pet', {}))); if (window.PocketPet) { window.PocketPet.provide = petProvide; window.PocketPet.start(PETCFG); } }
 
 function applyTheme(t) { if (t === 'auto') document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', t); applyPalette(PALID, t); }
 
@@ -820,7 +832,7 @@ function openReader(w, startIdx, startRatio) {
 const p2 = n => ('0' + n).slice(-2), dayKey = d => { d = d || new Date(); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); };
 async function logWords(n) {
   if (!(n > 0)) return; const lg = await kget('log', {}), k = dayKey(), prev = lg[k] || 0, goal = await kget('goal', 300); lg[k] = prev + n; await kset('log', lg);
-  if (goal && prev < goal && prev + n >= goal) toast('🎉 Daily goal reached!');
+  if (goal && prev < goal && prev + n >= goal) { toast('🎉 Daily goal reached!'); if (window.PocketPet) window.PocketPet.event('goal'); }
 }
 function streakOf(lg, goal) { let n = 0; const d = new Date(), ok = k => (lg[k] || 0) >= Math.max(1, goal || 1); if (!ok(dayKey(d))) d.setDate(d.getDate() - 1); while (ok(dayKey(d)) && n < 3650) { n++; d.setDate(d.getDate() - 1); } return n; }
 async function goalCardHtml() {
@@ -1237,7 +1249,7 @@ function providerHint(e) {
 }
 
 /* ---------- update check */
-const APP_VERSION = '1.9.6';
+const APP_VERSION = '1.9.7';
 const vnum = v => String(v).split('.').map(n => parseInt(n, 10) || 0), newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function reloadFresh() { try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { } try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { } location.reload(); }
 function updateSheet() {
