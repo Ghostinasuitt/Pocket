@@ -555,7 +555,7 @@ function renderResult(r) {
 /* ---------- settings */
 async function vSettings() {
   setBar('More'); const wk = await all('works'); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {});
-  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.2</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.3</span><button class="btn light sm" id="gosync">Sync</button></div></div>
     <div class="sec">Writing</div>
     <div class="mrow tap" id="lab"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2"/><path d="M9 8h6M9 12h4"/></svg><span>Style Lab</span>${CHEV}</div>
     <div class="mrow tap" id="gl"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12h.01"/></svg><span>Writing goal</span>${CHEV}</div>
@@ -569,7 +569,7 @@ async function vSettings() {
     <div class="card"><h3>Install on your home screen</h3><p class="mut">iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome menu → <b>Install app</b>. After that it opens like a normal app, with no internet needed.</p><button class="btn" id="pst">Ask the phone to keep my data safe</button><div class="mut" id="pstn"></div></div>
     <div class="card"><h3>Safety copies</h3><p class="mut">A copy is made automatically before each sync (last 3 are kept).</p>${bs.map(b => `<div class="row sp"><span class="mut">${new Date(b.at * 1000).toLocaleString()} · ${esc(b.reason)}</span><button class="btn sm" data-rs="${b.id}">Restore</button></div>`).join('') || '<span class="mut">None yet.</span>'}<button class="btn" id="bk" style="margin-top:8px">Make a copy now</button></div>
     <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><button class="btn" id="cs" style="margin-top:8px">Save</button></div>
-    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.2. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
+    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.3. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
   $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#bku').onclick = backupSheet;
   $('#gosync').onclick = () => show('sync');
   $('#th').onchange = async e => { await kset('theme', e.target.value); applyTheme(e.target.value); }; $('#rt').onchange = e => { S.rate = parseFloat(e.target.value); kset('rate', S.rate); };
@@ -730,19 +730,51 @@ function rewriteSheet(w, c, ta) {
       sh.onclick = e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.a === 'x') return close(); if (d.rw) { kind = d.rw; $$('.mopt', sh).forEach(x => x.classList.toggle('on', x === b)); if (kind === 'mood') { $('#rwm', sh).hidden = false; $('#rwg', sh).onclick = run; $('#rwi', sh).focus(); } else { $('#rwm', sh).hidden = true; run(); } } };
     });
 }
+/* Offline checks: no AI needed. Finds writing slips like a repeated or cut-off line. */
+function localChecks(text) {
+  const out = [], T = String(text || ''), norm = x => x.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const q = s => '“' + (s.length > 90 ? s.slice(0, 90).trim() + '…' : s.trim()) + '”';
+  const paras = T.split(/\n+/).map(x => x.trim()).filter(Boolean), segs = [];
+  paras.forEach(p => (p.match(/[^.!?…]+(?:[.!?…]+["”’']?|$)\s*/g) || [p]).forEach(x => { if (x.trim()) segs.push(x.trim()); }));
+  const seen = new Map();
+  segs.forEach((x, i) => { const n = norm(x); if (n.split(' ').length >= 6) { if (seen.has(n)) out.push('Repeated line: ' + q(x)); else seen.set(n, i); } });
+  for (let i = 0; i < segs.length - 1; i++) {
+    const a = norm(segs[i]), b = norm(segs[i + 1]); if (a.length >= 20 && b.length > a.length && b.startsWith(a) && !seen.has(a + '!')) out.push('A line is cut off and then written again in full: ' + q(segs[i]));
+  }
+  paras.forEach(p => { const last = p.slice(-1); if (/[-‐‑–—]$/.test(p) && !/[.!?"”’']$/.test(p)) out.push('A line stops in the middle of a word or thought: ' + q(p.slice(-70))); else if (/[\p{L}\p{N}]$/u.test(p) && p.length > 60) out.push('A paragraph ends without punctuation: ' + q(p.slice(-70))); const qd = (p.match(/"/g) || []).length, lo = (p.match(/“/g) || []).length, lc = (p.match(/”/g) || []).length; if (qd % 2 || lo !== lc) out.push('Quote marks do not match: ' + q(p.slice(0, 70))); });
+  const rw = T.match(/\b([A-Za-z]{2,})\s+\1\b/gi); if (rw) [...new Set(rw.map(x => x.toLowerCase()))].slice(0, 5).forEach(x => { if (!/^(had had|that that)$/.test(x)) out.push('Word repeated: “' + x + '”'); });
+  return [...new Set(out)].slice(0, 12);
+}
+const CHECK_RULES = `You are a careful continuity editor. Read the CHAPTER TEXT slowly, twice. Hunt for real problems inside the text itself AND against the story notes, characters/places/things list and earlier chapters (if any are given; they may be empty).
+Look for:
+1. Facts that clash: names, ages, looks, abilities, places, weapons, time of day, weather.
+2. Knowledge slips: a character acts as if they know someone and later asks who they are (or the reverse); someone knows something they were never told.
+3. Body and object continuity: who is holding, touching or wearing what. Flag it when a hand, weapon or object is in one place and then used somewhere else with no change shown.
+4. Position and movement: characters who are in two places, move without a transition, or speak from where they could not.
+5. Speaker problems: lines where it is unclear who is talking, or a reply that does not answer what was said.
+6. Wording that contradicts itself (cold night but a firestorm is fine; breath fogging on a character who is shown not to breathe is not).
+7. A passage repeated, cut off, or restarted.
+Rules: quote the exact few words, then say what is wrong, then give a short fix. One line per problem, in this form: - "quote" — problem. Fix: ...
+Report only real problems you can point to. Do not invent problems and do not comment on style or quality. Do not rewrite the chapter. If, after two careful reads, you really find nothing, reply exactly: No problems found.`;
+function checkChunks(t) { const out = []; let i = 0; while (i < t.length && out.length < 6) { let e = Math.min(t.length, i + 5500); if (e < t.length) { const k = t.lastIndexOf('\n', e); if (k > i + 3000) e = k; } out.push(t.slice(Math.max(0, i - 400), e)); i = e; } return out; }
 function checkSheet(w, c) {
   if (!(c.text || '').trim()) return toast('This chapter is empty.', true);
-  modal(`<h2>🔎 Consistency check</h2><p class="mut">Looks for facts in this chapter that clash with your story notes, your characters, places and things, and the earlier chapters.</p><div class="row"><button class="btn primary" id="ckg">Check this chapter</button><button class="btn" data-a="x">Close</button></div><div id="cko" style="margin-top:10px"></div>`,
+  modal(`<h2>🔎 Consistency check</h2><p class="mut">Finds slips inside this chapter (repeated or cut-off lines, who knows whom, who is holding what, who is where) and clashes with your story notes, characters and earlier chapters.</p><div class="row"><button class="btn primary" id="ckg">Check this chapter</button><button class="btn" data-a="x">Close</button></div><div id="cko" style="margin-top:10px"></div>`,
     (sh, close) => {
       sh.addEventListener('click', e => { if (e.target.dataset && e.target.dataset.a) close(); });
+      const card = l => `<div class="card"><div>${esc(l)}</div><button class="btn sm" data-ci="${esc(l)}" style="margin-top:6px">Save as idea</button></div>`;
       $('#ckg', sh).onclick = async () => {
-        const out = $('#cko', sh), stop = working(out, 'Checking'); $('#ckg', sh).disabled = true;
+        const out = $('#cko', sh), loc = localChecks(c.text), head = loc.length ? `<div class="mut">Found without the AI</div>` + loc.map(card).join('') : '';
+        out.innerHTML = head; const box = document.createElement('div'); out.appendChild(box); const stop = working(box, 'Checking'); $('#ckg', sh).disabled = true;
         try {
-          const d = await cloud({ prompt: `Check this chapter for contradictions with the story notes, the characters/places/things list and the earlier chapters (names, ages, appearance, abilities, places, timeline, who knows what). List each problem as one short line starting with "- " that says what clashes with what. If nothing clashes, reply exactly: No contradictions found. Do not rewrite the chapter.\n\nCHAPTER TEXT:\n${c.text.slice(-7000)}`, context: await ctxFor(w, c, true), max_tokens: 700 }); stop();
-          const lines = (d.text || '').split(/\n+/).map(s => s.replace(/^[-*•\d.)\s]+/, '').trim()).filter(Boolean);
-          out.innerHTML = /no contradictions found/i.test(d.text || '') || !lines.length ? '<div class="note">✅ No contradictions found.</div>' : `<div class="mut">Checked by ${esc(viaText(d))}</div>` + lines.map(l => `<div class="card"><div>${esc(l)}</div><button class="btn sm" data-ci="${esc(l)}" style="margin-top:6px">Save as idea</button></div>`).join('');
+          const ctx = await ctxFor(w, c, true), parts = checkChunks(c.text), found = []; let via = '';
+          for (let k = 0; k < parts.length; k++) {
+            const d = await cloud({ prompt: `${CHECK_RULES}\n\nCHAPTER TEXT${parts.length > 1 ? ` (part ${k + 1} of ${parts.length})` : ''}:\n${parts[k]}`, context: ctx, max_tokens: 900 }); via = viaText(d);
+            if (!/no problems found|no contradictions found/i.test(d.text || '')) (d.text || '').split(/\n+/).map(x => x.replace(/^[-*•\d.)\s]+/, '').trim()).filter(x => x.length > 8).forEach(x => { if (!found.some(y => y.slice(0, 40) === x.slice(0, 40))) found.push(x); });
+          }
+          stop(); box.innerHTML = found.length ? `<div class="mut">Checked by ${esc(via)}</div>` + found.map(card).join('') : (loc.length ? `<div class="note">The AI found nothing more${via ? ' (' + esc(via) + ')' : ''}.</div>` : '<div class="note">✅ No problems found.</div>');
           $$('[data-ci]', sh).forEach(b => b.onclick = async () => { await put('inbox', { id: uid(), text: 'Fix: ' + b.dataset.ci, created: now(), done: false, kind: 'idea', work_id: w.id }); b.disabled = true; toast('Saved to Ideas'); });
-        } catch (e) { stop(); errBox(out, e); }
+        } catch (e) { stop(); errBox(box, e); }
         $('#ckg', sh).disabled = false;
       };
     });
@@ -940,7 +972,7 @@ async function voiceSheet() {
 
 
 /* ---------- update check */
-const APP_VERSION = '1.9.2';
+const APP_VERSION = '1.9.3';
 const vnum = v => String(v).split('.').map(n => parseInt(n, 10) || 0), newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function reloadFresh() { try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { } try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { } location.reload(); }
 function updateSheet() {
