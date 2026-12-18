@@ -5,34 +5,41 @@
   'use strict';
   const OUT = '#2b1d27';
   /* ================= tiny pixel rasteriser ================= */
-  class Gr { constructor(w, h) { this.w = w; this.h = h; this.a = new Array(w * h).fill(null); }
+  const K = 2;
+  class Gr { constructor(w, h) { this.K = K; this.w = w * K; this.h = h * K; this.a = new Array(this.w * this.h).fill(null); }
     set(x, y, k) { x = Math.floor(x); y = Math.floor(y); if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.a[y * this.w + x] = k; }
     get(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.a[y * this.w + x] : null; } }
   function cap(g, x1, y1, x2, y2, r1, r2, fn) {
+    x1 *= K; y1 *= K; x2 *= K; y2 *= K; r1 *= K; r2 *= K;
     const mnx = Math.floor(Math.min(x1 - r1, x2 - r2)), mxx = Math.ceil(Math.max(x1 + r1, x2 + r2)), mny = Math.floor(Math.min(y1 - r1, y2 - r2)), mxy = Math.ceil(Math.max(y1 + r1, y2 + r2));
     const dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy || 1e-6;
     for (let y = mny; y <= mxy; y++) for (let x = mnx; x <= mxx; x++) {
       const px = x + .5, py = y + .5; let t = ((px - x1) * dx + (py - y1) * dy) / L2; t = t < 0 ? 0 : t > 1 ? 1 : t;
       const cx = x1 + dx * t, cy = y1 + dy * t, r = r1 + (r2 - r1) * t, ox = px - cx, oy = py - cy;
-      if (ox * ox + oy * oy <= r * r) { const k = fn(ox / r, oy / r, px - x1, py - y1, t, px, py); if (k) g.set(x, y, k); }
+      if (ox * ox + oy * oy <= r * r) { const k = fn(ox / r, oy / r, (px - x1) / K, (py - y1) / K, t, px / K, py / K); if (k) g.set(x, y, k); }
     }
   }
   function ell(g, cx, cy, rx, ry, fn) {
+    cx *= K; cy *= K; rx *= K; ry *= K;
     for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
-      const nx = (x + .5 - cx) / rx, ny = (y + .5 - cy) / ry; if (nx * nx + ny * ny <= 1) { const k = fn(nx, ny, x + .5 - cx, y + .5 - cy, 0, x + .5, y + .5); if (k) g.set(x, y, k); }
+      const nx = (x + .5 - cx) / rx, ny = (y + .5 - cy) / ry; if (nx * nx + ny * ny <= 1) { const k = fn(nx, ny, (x + .5 - cx) / K, (y + .5 - cy) / K, 0, (x + .5) / K, (y + .5) / K); if (k) g.set(x, y, k); }
     }
   }
-  function poly(g, pts, fn) {
-    let mnx = 1e9, mxx = -1e9, mny = 1e9, mxy = -1e9; pts.forEach(p => { mnx = Math.min(mnx, p[0]); mxx = Math.max(mxx, p[0]); mny = Math.min(mny, p[1]); mxy = Math.max(mxy, p[1]); });
+  function poly(g, pts0, fn) {
+    const pts = pts0.map(p => [p[0] * K, p[1] * K]); let mnx = 1e9, mxx = -1e9, mny = 1e9, mxy = -1e9; pts.forEach(p => { mnx = Math.min(mnx, p[0]); mxx = Math.max(mxx, p[0]); mny = Math.min(mny, p[1]); mxy = Math.max(mxy, p[1]); });
     for (let y = Math.floor(mny); y <= Math.ceil(mxy); y++) for (let x = Math.floor(mnx); x <= Math.ceil(mxx); x++) {
       const px = x + .5, py = y + .5; let ins = false;
       for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if (((a[1] > py) !== (b[1] > py)) && (px < (b[0] - a[0]) * (py - a[1]) / (b[1] - a[1]) + a[0])) ins = !ins; }
-      if (ins) { const k = fn(0, (py - mny) / (mxy - mny || 1) * 2 - 1, px - pts[0][0], py - pts[0][1], (py - mny) / (mxy - mny || 1), px, py); if (k) g.set(x, y, k); }
+      if (ins) { const k = fn(0, (py - mny) / (mxy - mny || 1) * 2 - 1, (px - pts[0][0]) / K, (py - pts[0][1]) / K, (py - mny) / (mxy - mny || 1), px / K, py / K); if (k) g.set(x, y, k); }
     }
   }
+  // paint one "design pixel" (K x K physical pixels) or a small rectangle in design units
+  function blk(g, x, y, k, w, h) { w = w || 1; h = h || 1; for (let j = Math.floor(y * K); j < Math.floor((y + h) * K); j++) for (let i = Math.floor(x * K); i < Math.floor((x + w) * K); i++) g.set(i, j, k); }
+  function dot(g, x, y, k) { g.set(Math.round(x * K), Math.round(y * K), k); }
   const KEYS = [['d', 'b', 'l'], ['x', 'y', 'z'], ['v', 'w', 'u'], ['1', '2', '3'], ['4', '5', '6']];
-  const tone = (nx, ny) => { const t = -(nx * .5 + ny * .65); return t > .42 ? 2 : t < -.3 ? 0 : 1; };
-  const lay = (L, nx, ny, dim) => KEYS[L][dim ? 0 : tone(nx, ny)];
+  const tone = (nx, ny, j) => { const t = -(nx * .5 + ny * .65) + (j || 0); return t > .42 ? 2 : t < -.3 ? 0 : 1; };
+  const lay = (L, nx, ny, dim, j) => KEYS[L][dim ? 0 : tone(nx, ny, j)];
+  const jit = (px, py) => (((Math.floor(px * K) + Math.floor(py * K)) & 1) ? .07 : -.07);
   const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
   const noise = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, s = v => v * v * (3 - 2 * v); const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1); return (a + (b - a) * s(xf)) * (1 - s(yf)) + (c + (d - c) * s(xf)) * s(yf); };
   /* ================= coats ================= */
@@ -167,7 +174,7 @@
   }
   function drawQuad(sk, coat, o) {
     const g = new Gr(GW, GH - DYQ), S = sk.S, cm = MARKS[coat.mark] || MARKS.none, bl = coat.belly;
-    const fill = (part, dim, bell) => (nx, ny, lx, ly, u) => { let L = cm(part, lx, ly, u, nx, ny); if (bl != null && (part === 'body' || part === 'neck') && (bell ? ny < -.3 : ny > .5)) L = bl; return lay(L, nx, ny, dim); };
+    const fill = (part, dim, bell) => (nx, ny, lx, ly, u, px, py) => { let L = cm(part, lx, ly, u, nx, ny); if (bl != null && (part === 'body' || part === 'neck') && (bell ? ny < -.3 : ny > .5)) L = bl; return lay(L, nx, ny, dim, jit(px, py)); };
     const rx = sk.rump[0], ry = sk.rump[1], cx = sk.chest[0], cy = sk.chest[1], hx = sk.head[0], hy = sk.head[1];
     // shadow
     ell(g, (rx + cx) / 2 + 3, GND0 + 1.4, 15, 1.9, () => 's');
@@ -177,6 +184,7 @@
       cap(g, l.hx, l.hy, k[0], k[1], l.r * 1.12, l.r, fill('leg', dim)); cap(g, k[0], k[1], k[2], k[3], l.r, l.r * .85, (nx, ny, lx, ly, u) => fill('leg', dim)(nx, ny, lx, ly, .3 + u * .7));
       const pw = l.paw ? 1.4 : 1.25, pl = coat.mark === 'tux' ? 2 : coat.mark === 'fox' ? 1 : coat.mark === 'points' ? 1 : (l.paw ? 2 : 0);
       cap(g, k[2] - .5, k[3] - .3, k[2] + 1.4, k[3] - .3, pw, pw * .95, (nx, ny) => lay(coat.mark === 'none' && coat.belly == null ? 0 : (coat.mark === 'tabby' || coat.mark === 'none' ? 2 : pl), nx, ny, dim));
+      if (!dim) { cap(g, k[2] + .3, k[3] - .1, k[2] + .3, k[3] + .6, .12, .12, () => 't'); cap(g, k[2] + 1.0, k[3] - .1, k[2] + 1.0, k[3] + .6, .12, .12, () => 't'); }
     };
     sk.legs.filter(l => l.far).forEach(l => legDraw(l, true));
     if (sk.tail && !sk.tailFront) { const T = sk.tail; for (let i = 0; i < T.length - 1; i++) cap(g, T[i].x, T[i].y, T[i + 1].x, T[i + 1].y, T[i].r, T[i + 1].r, (nx, ny, lx, ly, u) => lay(cm('tail', lx, ly, (i + u) / (T.length - 1), nx, ny), nx, ny)); if (sp(sk) === 'bunny') ell(g, rx - 6, ry - 1.2, 2.8, 2.8, (nx, ny) => lay(2, nx, ny)); }
@@ -184,6 +192,7 @@
     cap(g, rx, ry, cx, cy, sk.rr, sk.cr, fill('body', false, sk.belly));
     if (sk.flat !== 1) cap(g, cx, cy, hx - 2, hy + 3, sk.cr - .6, S.hr - 1.6, fill('neck'));
     else cap(g, cx, cy, hx - 2, hy + 1, sk.cr - .8, S.hr - 1.4, fill('neck'));
+    if (sp(sk) !== 'bunny' && sk.flat !== 1) poly(g, [[cx + 3.2, cy - .8], [cx + 6.9, cy + 3.4], [cx + 2.2, cy + 5.2]], (nx, ny) => lay(bl != null ? bl : 0, nx, ny - .2));
     sk.legs.filter(l => !l.far).forEach(l => legDraw(l, false));
     if (sk.tail2) { const T = sk.tail2; for (let i = 0; i < T.length - 1; i++) cap(g, T[i].x, T[i].y, T[i + 1].x, T[i + 1].y, T[i].r, T[i + 1].r, (nx, ny, lx, ly, u) => lay(cm('tail', lx, ly, (i + u) / (T.length - 1), nx, ny), nx, ny)); if (sp(sk) === 'bunny') ell(g, 6, 24.5, 2.8, 2.8, (nx, ny) => lay(2, nx, ny)); }
     drawHead(g, sk, coat, o, cm, fill);
@@ -208,28 +217,27 @@
     cap(g, hx, hy, hx, hy, S.hr, S.hr, (nx, ny, lx, ly, u) => { let L = cm('head', lx, ly, u, nx, ny); return lay(L, nx, ny); });
     if (S.ear === 'floppy') { const sw = tw ? 1 : 0; cap(g, hx - 1.8, hy - 4, hx - 4.6 - sw, hy + 3.2, 2.5, 2.2, (nx, ny) => lay(1, nx, ny)); cap(g, hx + 2.4, hy - 4.6, hx + 1.2, hy + 2, 2.1, 1.8, (nx, ny) => lay(1, nx, ny, true)); }
     // muzzle
-    let nxp = hx + 6, nyp = hy + 1.3;
+    let nxp = hx + 5.2, nyp = hy + 1.5;
     if (S.muzzle) { const long = spc === 'fox' ? 9.8 : 8.6; cap(g, hx + 2, hy + 1.6, hx + long, hy + 2.6, 2.9, spc === 'fox' ? 1.5 : 2.2, (nx, ny, lx, ly, u) => lay(cm('muzzle', lx, ly, u, nx, ny) || (coat.mark === 'none' && coat.belly == null ? 0 : (spc === 'dog' && coat.mark !== 'dalmatian' ? 0 : 0)), nx, ny)); nxp = hx + long + 1; nyp = hy + 1.6; }
-    // eyes
-    const ex = Math.round(hx + 1.3 + sk.eyeDx), ey = Math.round(hy - 2.2), ec = 'e';
-    const E = (x, y, k) => g.set(x, y, k);
-    if (sk.look === 'open' || sk.look === 'wide') { const tall = sk.look === 'wide' ? 3 : 3;
-      [[0, 0, 'E'], [1, 0, 'E'], [0, 1, 'h'], [1, 1, 'P'], [0, 2, ec], [1, 2, ec]].forEach(a => E(ex + a[0], ey + a[1], a[2]));
-      [[0, 0, 'E'], [0, 1, 'P'], [0, 2, ec]].forEach(a => E(ex + 4 + a[0], ey + a[1], a[2]));
-      if (sk.look === 'wide') { E(ex - 1, ey, 'E'); }
-    } else if (sk.look === 'closed') { E(ex, ey + 1, 'E'); E(ex + 1, ey + 1, 'E'); E(ex + 2, ey + 1, 'E'); E(ex + 4, ey + 1, 'E'); E(ex + 5, ey + 1, 'E'); }
-    else if (sk.look === 'happy') { E(ex, ey + 2, 'E'); E(ex + 1, ey + 1, 'E'); E(ex + 2, ey + 2, 'E'); E(ex + 4, ey + 2, 'E'); E(ex + 5, ey + 1, 'E'); }
+    // eyes: rounded, with iris, pupil and two highlights
+    const ex = hx + .9 + sk.eyeDx, ey = hy - .9, big = sk.look === 'wide' ? 1.18 : 1;
+    const eye = (cx, cy, rx, ry) => { ell(g, cx, cy, rx, ry, (nx, ny) => ny < -.5 ? 'E' : (ny > .62 ? 'e2' : 'e')); ell(g, cx + .1, cy + .1, rx * .46, ry * .8, () => 'P'); dot(g, cx - rx * .38, cy - ry * .38, 'h'); dot(g, cx - rx * .38 + 1 / K, cy - ry * .38, 'h'); dot(g, cx + rx * .4, cy + ry * .5, 'h2'); };
+    if (sk.look === 'open' || sk.look === 'wide') { eye(ex, ey, 1.25 * big, 1.7 * big); eye(ex + 3.9, ey + .1, .8 * big, 1.5 * big); }
+    else if (sk.look === 'closed') { [[ex, 1.3], [ex + 3.9, .8]].forEach(a => { cap(g, a[0] - a[1], ey - .2, a[0], ey + .5, .3, .3, () => 'E'); cap(g, a[0], ey + .5, a[0] + a[1], ey - .2, .3, .3, () => 'E'); }); }
+    else if (sk.look === 'happy') { [[ex, 1.3], [ex + 3.9, .8]].forEach(a => { cap(g, a[0] - a[1], ey + .8, a[0], ey - .1, .32, .32, () => 'E'); cap(g, a[0], ey - .1, a[0] + a[1], ey + .8, .32, .32, () => 'E'); }); }
     // nose, mouth, blush
-    const nx0 = Math.round(nxp), ny0 = Math.round(nyp); E(nx0, ny0, 'n'); E(nx0 - 1, ny0, 'n'); if (S.muzzle) E(nx0 + 1, ny0, 'n');
-    if (sk.mouth === 0) { E(nx0 - 1, ny0 + 2, 'q'); E(nx0 - 2, ny0 + 2 + (sk.look === 'happy' ? 0 : 1), 'q'); E(nx0, ny0 + 1, 'q'); }
-    else { const m = sk.mouth === 2 ? 4 : 3; for (let i = 0; i < m; i++) for (let j = 0; j < (sk.mouth === 2 ? 3 : 2); j++) E(nx0 - 3 + i, ny0 + 2 + j, j === 2 ? 'p' : 'q'); }
-    if (sk.tongue) { E(nx0 - 1, ny0 + 2, 'p'); E(nx0 - 1, ny0 + 3, 'p'); }
-    E(Math.round(hx - .4), Math.round(hy + 2.6), 'b2'); E(Math.round(hx + .6), Math.round(hy + 2.6), 'b2');
+    const nx0 = nxp, ny0 = nyp, ns = S.muzzle ? 1.35 : 1;
+    poly(g, [[nx0 - 1.3 * ns, ny0 - .55], [nx0 + 1.1 * ns, ny0 - .55], [nx0 - .1, ny0 + .85 * ns]], () => 'n'); dot(g, nx0 - .5, ny0 - .25, 'n2');
+    if (sk.mouth === 0) { const w = sk.look === 'happy' ? 1.7 : 1.3; cap(g, nx0 - .1, ny0 + .85, nx0 - .1, ny0 + 1.5, .22, .22, () => 'q'); cap(g, nx0 - .1, ny0 + 1.5, nx0 - w, ny0 + 2.1, .22, .22, () => 'q'); cap(g, nx0 - .1, ny0 + 1.5, nx0 + w * .85, ny0 + 2.1, .22, .22, () => 'q'); }
+    else { const big2 = sk.mouth === 2; ell(g, nx0 - .8, ny0 + 2.7, 1.8, big2 ? 2 : 1.05, () => 'q'); if (big2) { ell(g, nx0 - .8, ny0 + 3.6, 1.1, .75, () => 'p'); dot(g, nx0 - 2, ny0 + 1.1, 'h'); dot(g, nx0 + .4, ny0 + 1.1, 'h'); } }
+    if (sk.tongue) ell(g, nx0 - .8, ny0 + 2.4, .75, 1, () => 'p');
+    ell(g, hx + .2, hy + 2.8, 1.5, .85, () => 'b2');
+    if (spc === 'cat' || spc === 'fox') poly(g, [[hx - 5.2, hy + .6], [hx - 7.8, hy + 2.3], [hx - 4.8, hy + 3.8]], (nx, ny) => lay(0, nx, ny));
     if (o && o.hat) { const hat = (px, py) => [hx + px, hy + py]; poly(g, [hat(-4.4, -4.2), hat(4, -4.8), hat(-2.2, -12.4)], (nx, ny) => 'R'); cap(g, hx - 5, hy - 4.7, hx + 4.6, hy - 5.1, 1.2, 1.2, () => 'W'); cap(g, hx - 2.4, hy - 12.8, hx - 2.4, hy - 12.8, 1.6, 1.6, () => 'W'); }
   }
-  function whiskers(g, sk, ok) {
-    if (!sk.S.whisk) return; const hx = Math.round(sk.head[0]), hy = Math.round(sk.head[1]), x0 = hx + 6 + (sk.S.muzzle ? 2 : 0), y0 = hy + 2;
-    [[0, 0, 1, -1], [0, 1, 1, 0], [0, 2, 1, 1]].forEach((w, i) => { for (let s = 0; s < 3; s++) { const x = x0 + w[0] + s * (w[2]), y = y0 + w[1] + (s > 1 ? w[3] : 0) - 1; if (!g.get(x, y) || g.get(x, y) === 'o') g.set(x, y, 'k'); } });
+  function whiskers(g, sk) {
+    if (!sk.S.whisk) return; const x0 = (sk.head[0] + 5.3 + (sk.S.muzzle ? 2.2 : 0)) * K, y0 = (sk.head[1] + 2.3) * K;
+    [-.38, 0, .36].forEach((sl, i) => { for (let s = 0; s < 11; s++) { const x = Math.round(x0 + s), y = Math.round(y0 + sl * s + (i - 1) * 1.2); const c = g.get(x, y); if (!c || c === 'o') g.set(x, y, 'k'); } });
   }
   /* ================= the little person ================= */
   const PW = 36, PH = 52, PG = 43, DYP = 6;
@@ -261,7 +269,7 @@
   }
   function drawPerson(o, lk, opts) {
     const g = new Gr(PW, PH - DYP), hx = o.head[0], hy = o.head[1], cl = lk;
-    const F = (L, dim) => (nx, ny) => lay(L, nx, ny, dim);
+    const F = (L, dim) => (nx, ny, lx, ly, u, px, py) => lay(L, nx, ny, dim, L === 1 ? 0 : jit(px, py));
     const dir = o.sway || 0;
     ell(g, 18, PG + 1.2, 9, 1.5, () => 's');
     // cloak behind
@@ -276,7 +284,7 @@
     const leg = (l, far) => { if (o.legSit) { cap(g, l[0], l[1], l[2], l[3], 2.6, 2.3, F(4, far)); cap(g, l[2] - .5, l[3] + .1, l[2] + 2, l[3] + .1, 2.2, 2.2, (nx, ny) => 'k'); } else { cap(g, l[0], l[1], l[2], l[3] - 2, 2.6, 2.4, F(4, far)); cap(g, l[2] - 1, l[3] - 1.2, l[2] + 2.2, l[3] - 1.2, 2, 2, (nx, ny) => lay(4, nx, ny) && 'k'); } };
     leg(o.legs[0], true);
     // torso
-    cap(g, o.torso[0][0], o.torso[0][1], o.torso[1][0], o.torso[1][1], 5.4, 5.4, (nx, ny, lx, ly, u) => { if (cl.belt && u > .78) return 'B'; return lay(2, nx, ny); });
+    cap(g, o.torso[0][0], o.torso[0][1], o.torso[1][0], o.torso[1][1], 5.4, 5.4, (nx, ny, lx, ly, u, px, py) => { if (cl.belt && ly > 4.9 && ly < 6.3) return 'B'; return lay(2, nx, ny, false, jit(px, py)); });
     if (cl.scarf) cap(g, o.torso[0][0] - 3, o.torso[0][1] - 3, o.torso[0][0] + 3, o.torso[0][1] - 3, 2.2, 2.2, F(3));
     leg(o.legs[1], false);
     // head
@@ -288,17 +296,19 @@
       const top = ly < -2.2 + (Math.floor(lx + 20) % 3 === 0 ? 1.7 : (Math.floor(lx + 20) % 3 === 1 ? .4 : 1.2)), back = lx < -4.6 && ly < 4.2;
       if (cl.hairStyle === 'spiky' && ly < -6) return null; return (top || back) ? lay(0, nx, ny) : null; });
     if (cl.hairStyle === 'spiky') [[-5, -6], [-1.5, -7], [2, -7], [5.2, -5.5]].forEach(p => poly(g, [[hx + p[0] - 2.2, hy + p[1] + 1.5], [hx + p[0], hy + p[1] - 5], [hx + p[0] + 2.2, hy + p[1] + 1.5]], F(0)));
-    if (cl.hat === 'wizard') { ell(g, hx, hy - 6.2, 10, 2.1, (nx, ny) => lay(3, nx, ny, true)); poly(g, [[hx - 6, hy - 6], [hx + 6, hy - 6], [hx + 1.5 + dir * .3, hy - 19]], (nx, ny, lx, ly, u) => KEYS[3][u > .85 ? 2 : 1]); cap(g, hx, hy - 7.2, hx, hy - 7.2, 6.2, 6.2, (nx, ny) => ny > .2 ? 'B' : null); }
+    if (cl.hat === 'wizard') { ell(g, hx, hy - 6.2, 10, 2.1, (nx, ny) => lay(3, nx, ny, true)); poly(g, [[hx - 6, hy - 6], [hx + 6, hy - 6], [hx + 1.5 + dir * .3, hy - 19]], (nx, ny, lx, ly, u) => KEYS[3][u > .85 ? 2 : 1]); ell(g, hx, hy - 5.8, 6.5, 1.25, () => '1'); }
     if (cl.hat === 'cap') { ell(g, hx, hy - 4.5, 8, 4.4, (nx, ny, lx, ly) => ly > 0.6 ? null : lay(3, nx, ny)); cap(g, hx + 3, hy - 3.4, hx + 10, hy - 3, 1.5, 1, F(3, true)); }
     // face
-    const ex = Math.round(hx + 1.6 + (o.eyeDx || 0)), ey = Math.round(hy - .5), E = (x, y, k) => g.set(x, y, k);
-    if (o.look === 'open' || o.look === 'down') { const dn = o.look === 'down' ? 1 : 0;
-      [[0, 0, 'E'], [1, 0, 'E'], [0, 1, 'h'], [1, 1, 'P'], [0, 2, 'e'], [1, 2, 'e']].forEach(a => { E(ex - 3 + a[0], ey + dn + a[1], a[2]); E(ex + 3 + a[0], ey + dn + a[1], a[2] === 'h' ? 'h' : a[2]); }); }
-    else if (o.look === 'closed') [[0, 1], [1, 1], [0, 1]].forEach((a, i) => { E(ex - 3 + i, ey + 1.5, 'E'); E(ex + 3 + i, ey + 1.5, 'E'); });
-    else { E(ex - 3, ey + 2, 'E'); E(ex - 2, ey + 1, 'E'); E(ex - 1, ey + 2, 'E'); E(ex + 3, ey + 2, 'E'); E(ex + 4, ey + 1, 'E'); E(ex + 5, ey + 2, 'E'); }
-    E(ex - 4, ey + 4, 'b2'); E(ex - 3, ey + 4, 'b2'); E(ex + 5, ey + 4, 'b2'); E(ex + 4, ey + 4, 'b2');
-    if (o.look === 'happy') { E(ex, ey + 5, 'q'); E(ex + 1, ey + 5, 'q'); E(ex + 2, ey + 5, 'q'); E(ex - 1, ey + 4, 'q'); E(ex + 3, ey + 4, 'q'); } else { E(ex, ey + 5, 'q'); E(ex + 1, ey + 5, 'q'); }
-    if (cl.glasses) { [-3, 3].forEach(d => { for (let i = -1; i <= 2; i++) { E(ex + d + i, ey - 1, 'G'); E(ex + d + i, ey + 3, 'G'); } E(ex + d - 1, ey, 'G'); E(ex + d - 1, ey + 1, 'G'); E(ex + d - 1, ey + 2, 'G'); E(ex + d + 2, ey, 'G'); E(ex + d + 2, ey + 1, 'G'); E(ex + d + 2, ey + 2, 'G'); }); E(ex + 1, ey, 'G'); E(ex, ey, 'G'); }
+    const sh = o.faceDx || 0, lex = hx - 2.5 + sh, rex = hx + 3.3 + sh, ey = hy + .4, dn = o.look === 'down' ? .9 : 0;
+    const eyeP = (cx, cy, rx, ry) => { ell(g, cx, cy, rx, ry, (nx, ny) => ny < -.55 ? 'E' : (ny > .6 ? 'e2' : 'e')); ell(g, cx + .12, cy + .15, rx * .5, ry * .78, () => 'P'); dot(g, cx - rx * .4, cy - ry * .4, 'h'); dot(g, cx - rx * .4 + 1 / K, cy - ry * .4, 'h'); dot(g, cx - rx * .4, cy - ry * .4 + 1 / K, 'h'); dot(g, cx + rx * .45, cy + ry * .5, 'h2'); };
+    if (cl.glasses) [lex, rex].forEach(cx => { for (let a2 = 0; a2 < 6.28; a2 += .11) dot(g, cx + 2.5 * Math.cos(a2), ey + dn + 2.6 * Math.sin(a2), 'G'); });
+    if (o.look === 'open' || o.look === 'down') { eyeP(lex, ey + dn, 1.4, 1.95); eyeP(rex, ey + dn, 1.15, 1.9); }
+    else if (o.look === 'closed') [lex, rex].forEach(cx => { cap(g, cx - 1.3, ey, cx, ey + .6, .32, .32, () => 'E'); cap(g, cx, ey + .6, cx + 1.3, ey, .32, .32, () => 'E'); });
+    else [lex, rex].forEach(cx => { cap(g, cx - 1.3, ey + 1, cx, ey - .2, .34, .34, () => 'E'); cap(g, cx, ey - .2, cx + 1.3, ey + 1, .34, .34, () => 'E'); });
+    if (o.look !== 'closed') { cap(g, lex - 1.6, ey - 3 + dn, lex + 1.2, ey - 3.4 + dn, .3, .3, () => 'd'); cap(g, rex - 1.2, ey - 3.4 + dn, rex + 1.6, ey - 3 + dn, .3, .3, () => 'd'); }
+    ell(g, lex - .4, ey + 3.4, 1.5, .85, () => 'b2'); ell(g, rex + .5, ey + 3.4, 1.5, .85, () => 'b2'); dot(g, (lex + rex) / 2 + .6, ey + 3, 'x');
+    if (o.look === 'happy') { cap(g, (lex + rex) / 2 - 1.3, ey + 4.1, (lex + rex) / 2 + .6, ey + 5.3, .3, .3, () => 'q'); cap(g, (lex + rex) / 2 + .6, ey + 5.3, (lex + rex) / 2 + 2.6, ey + 4.1, .3, .3, () => 'q'); ell(g, (lex + rex) / 2 + .6, ey + 4.7, 1.2, .6, () => 'q'); }
+    else cap(g, (lex + rex) / 2 - .4, ey + 4.7, (lex + rex) / 2 + 1.6, ey + 4.7, .3, .3, () => 'q');
     // front arm + held item
     const h1 = o.hands[1], s1 = o.sh[1];
     if (o.item === 'book') { poly(g, [[h1[0] - 4, h1[1] - 4], [h1[0] + 4.5, h1[1] - 5], [h1[0] + 4.5, h1[1] + 3], [h1[0] - 4, h1[1] + 4]], (nx, ny, lx, ly) => (Math.abs(lx - 4) < .7 ? 'B' : (nx > 0 ? 'l' : 'u'))); }
@@ -309,7 +319,7 @@
   }
   /* ================= palettes and drawing to canvas ================= */
   function paletteQuad(coat) {
-    const p = { o: OUT, s: 'rgba(30,20,40,.2)', e: coat.eye, E: '#241a28', P: '#120d16', h: '#ffffff', n: '#e0708c', q: '#6b3a48', p: '#f08aa0', r: '#f4a4b6', k: 'rgba(255,255,255,.85)', b2: 'rgba(255,130,150,.55)', R: '#d8343c', W: '#ffffff' };
+    const p = { o: OUT, s: 'rgba(30,20,40,.2)', e: coat.eye, e2: mixh(coat.eye, '#ffffff', .4), E: '#241a28', P: '#120d16', h: '#ffffff', h2: 'rgba(255,255,255,.55)', n: '#e0708c', n2: '#ffc2d0', t: mixh(coat.L[0], OUT, .55), q: '#6b3a48', p: '#f08aa0', r: '#f4a4b6', k: 'rgba(255,255,255,.85)', b2: 'rgba(255,130,150,.55)', R: '#d8343c', W: '#ffffff' };
     for (let L = 0; L < 3; L++) { const t = tri(coat.L[L]); KEYS[L].forEach((k, i) => p[k] = t[i]); } return p;
   }
   function palettePerson(lk) {
@@ -327,17 +337,19 @@
   }
   function quadGrid(spc, coatId, pose, f, t, o) {
     const coat = (COATS[spc] || COATS.cat)[coatId] || Object.values(COATS[spc] || COATS.cat)[0]; const sk = skeleton(spc, pose, f, t || f);
-    const g0 = drawQuad(sk, coat, o || {}), g = new Gr(GW, GH); for (let y = 0; y < g0.h; y++) for (let x = 0; x < g0.w; x++) { const k = g0.a[y * g0.w + x]; if (k && y + DYQ < GH) g.a[(y + DYQ) * GW + x] = k; } outline(g); sk.head = [sk.head[0], sk.head[1] + DYQ]; whiskers(g, sk); return { g, pal: paletteQuad(coat) };
+    const g0 = drawQuad(sk, coat, o || {}), g = new Gr(GW, GH), dy = DYQ * K; for (let y = 0; y < g0.h; y++) for (let x = 0; x < g0.w; x++) { const k = g0.a[y * g0.w + x]; if (k && y + dy < g.h) g.a[(y + dy) * g.w + x] = k; } outline(g); sk.head = [sk.head[0], sk.head[1] + DYQ]; whiskers(g, sk); return { g, pal: paletteQuad(coat) };
   }
-  function personGrid(look, pose, f, t) { const o = pskel(pose, f, t || f); const g0 = drawPerson(o, look), g = new Gr(PW, PH); for (let y = 0; y < g0.h; y++) for (let x = 0; x < g0.w; x++) { const k = g0.a[y * g0.w + x]; if (k) g.a[(y + DYP) * PW + x] = k; } outline(g); return { g, pal: palettePerson(look) }; }
+  function personGrid(look, pose, f, t) { const o = pskel(pose, f, t || f); const g0 = drawPerson(o, look), g = new Gr(PW, PH), dy = DYP * K; for (let y = 0; y < g0.h; y++) for (let x = 0; x < g0.w; x++) { const k = g0.a[y * g0.w + x]; if (k && y + dy < g.h) g.a[(y + dy) * g.w + x] = k; } outline(g); return { g, pal: palettePerson(look) }; }
   const DEFLOOK = { hair: '#6a4328', skin: '#efc3a2', eye: '#3a8a55', cloth: '#3a6fd0', accent: '#c0392b', pants: '#3a3a52' };
   /* ================= behaviour ================= */
-  const ST = { on: true, mode: 'pet', species: 'cat', fur: 'ginger', name: 'Mochi', size: 3, energy: 'normal', where: 'both', follow: 'chapter', withPet: true, season: true };
+  const ST = { on: true, mode: 'pet', species: 'cat', fur: 'ginger', name: 'Mochi', sz: 2, energy: 'normal', where: 'both', follow: 'chapter', withPet: true, season: true };
   const ENERGY = { calm: .55, normal: 1, playful: 1.7 };
   let acts = [], started = false, tick = 0, lastTouch = 0, lastType = 0, look = null, lookKey = '', traits = {}, script = null, scriptAt = Date.now() + 15000;
   const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)];
   const vw = () => window.innerWidth || 360, reduce = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const scale = () => Math.max(2, Math.min(5, +ST.size || 3));
+  const SZ = { 1: 52, 2: 70, 3: 96, 4: 128 };
+  const unit = () => { const dpr = window.devicePixelRatio || 1, n = Math.max(1, Math.round((SZ[ST.sz] || 70) * dpr / (GW * K))); return n / dpr; };
+  const scale = () => unit() * K;
   function mkAct(kind) {
     const el = document.createElement('div'); el.className = 'pact'; el.hidden = true; const cv = document.createElement('canvas'); cv.className = 'petcv';
     const bubble = document.createElement('span'); bubble.className = 'pbub'; bubble.hidden = true; const zz = document.createElement('span'); zz.className = 'pzz'; zz.hidden = true; zz.innerHTML = '<b>z</b><b>z</b><b>z</b>';
@@ -358,8 +370,9 @@
   }
   const petWords = () => ({ cat: ['mrrp!', 'meow', 'prrr…', 'mew!', '♥'], dog: ['woof!', 'arf!', '♥', 'bork!'], fox: ['yip!', 'kyah!', '♥'], bunny: ['*nose twitch*', '♥', '*thump*'] }[ST.species] || ['♥']);
   const person = () => acts.find(a => a.kind === 'person'), petA = () => acts.find(a => a.kind === 'cat');
-  const maxX = a => { const fab = document.querySelector('.fab'), fv = fab && fab.getClientRects().length > 0 && ST.where === 'everywhere'; return vw() - W_(a) * .78 - (fv ? 70 : 0); };
-  const minX = a => -W_(a) * .2;
+  const nvb = () => { const n = PocketPet.nav && PocketPet.nav(); return n && n.bubble && n.rect ? n.rect : null; };
+  const maxX = a => { const fab = document.querySelector('.fab'), fv = fab && fab.getClientRects().length > 0 && ST.where === 'everywhere'; let m = vw() - W_(a) * .78 - (fv ? 70 : 0); const r = nvb(); if (r && r.x0 > vw() * .6) m = Math.min(m, r.x0 - W_(a) * .78 - 4); return m; };
+  const minX = a => { let m = -W_(a) * .2; const r = nvb(); if (r && r.x1 < vw() * .4) m = Math.max(m, r.x1 + 4 - W_(a) * .2); return m; };
   function think(a) {
     const e = ENERGY[ST.energy] || 1, now = Date.now(), idle = now - Math.max(lastTouch, lastType), r = Math.random(), cat = isPet(a);
     if (reduce()) { setSt(a, cat ? 'idle' : 'idle', 5000); return; }
@@ -425,10 +438,11 @@
     }
   }
   const dead = a => a.away > Date.now();
+  let _sb = null; const safeB = () => { if (_sb == null) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;bottom:0;width:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden'; document.body.appendChild(d); _sb = parseFloat(getComputedStyle(d).paddingBottom) || 0; d.remove(); } return _sb; };
   function floorY(a) {
     const vv = window.visualViewport, h = vv ? vv.height : window.innerHeight, top = vv ? vv.offsetTop : 0;
     const tabs = document.getElementById('tabs'), tabsUp = tabs && tabs.getClientRects().length > 0 && getComputedStyle(tabs).visibility !== 'hidden';
-    const rd = document.getElementById('reader'), foot = rd ? rd.querySelector('.rdfoot') : null; let bottom = top + h - 6;
+    const rd = document.getElementById('reader'), foot = rd ? rd.querySelector('.rdfoot') : null; let bottom = top + h - 4 - safeB() * .4;
     if (!vv || Math.abs(h - window.innerHeight) < 80) { if (foot && foot.getClientRects().length) bottom = foot.getBoundingClientRect().top - 2; else if (tabsUp && !rd) bottom = tabs.getBoundingClientRect().top - 4; }
     const gy = isPet(a) ? GND + 3 + DYQ : PG + 2 + DYP, H = isPet(a) ? GH : PH; return bottom - gy * scale() + (H - gy) * 0 - 0;
   }
@@ -454,7 +468,7 @@
     const hat = ST.season && new Date().getMonth() === 11 && isPet(a);
     if (isPet(a)) { sig = ['q', ST.species, ST.fur, pp[0], pp[1] % 60, hat, scale()].join('|'); if (a.cv._sig === sig) return; a.cv._sig = sig; res = quadGrid(ST.species, ST.fur, pp[0], pp[1], tick, { hat }); }
     else { sig = ['p', JSON.stringify(look || {}), pp[0], pp[1] % 60, scale()].join('|'); if (a.cv._sig === sig) return; a.cv._sig = sig; res = personGrid(Object.assign({}, DEFLOOK, look || {}), pp[0], pp[1], tick); }
-    paint(a.cv, res.g, res.pal); a.cv.style.width = res.g.w * scale() + 'px'; a.cv.style.height = res.g.h * scale() + 'px';
+    paint(a.cv, res.g, res.pal); a.cv.style.width = res.g.w * unit() + 'px'; a.cv.style.height = res.g.h * unit() + 'px';
   }
   function stepAct(a, show) {
     const now = Date.now(), e = ENERGY[ST.energy] || 1; a.el.hidden = !show || (a.away > now); if (!show) return;
@@ -499,7 +513,7 @@
     apply(o) { Object.assign(ST, o || {}); if (!COATS[ST.species]) ST.species = 'cat'; if (!COATS[ST.species][ST.fur]) ST.fur = Object.keys(COATS[ST.species])[0]; acts.forEach(a => a.cv._sig = ''); lookKey = ''; if (ST.mode === 'pet') { PocketPet.who = ST.name; look = null; traits = {}; } else loadLook(); script = null; scriptAt = Date.now() + 8000; acts.forEach(a => setSt(a, 'idle', 1500)); },
     cfg() { return Object.assign({}, ST); },
     event(n) { if (!acts.length || !wanted()) return; if (n === 'goal') { acts.forEach(a => { if (!a.away) { setSt(a, isPet(a) ? 'jump' : 'cheer', 2600); hearts(a, 2); } }); } },
-    preview(cv, o) { o = o || {}; let r; if (o.kind === 'person') r = personGrid(Object.assign({}, DEFLOOK, o.look || {}), o.pose || 'idle', 0, 0); else r = quadGrid(o.species || 'cat', o.fur || 'ginger', o.pose || 'sit', 0, 0, { hat: false }); paint(cv, r.g, r.pal); cv.style.width = r.g.w * (o.scale || 3) + 'px'; cv.style.height = r.g.h * (o.scale || 3) + 'px'; },
+    preview(cv, o) { o = o || {}; let r; if (o.kind === 'person') r = personGrid(Object.assign({}, DEFLOOK, o.look || {}), o.pose || 'idle', 0, 0); else r = quadGrid(o.species || 'cat', o.fur || 'ginger', o.pose || 'sit', 0, 0, { hat: false }); paint(cv, r.g, r.pal); cv.style.width = r.g.w * (o.scale || 3) / K + 'px'; cv.style.height = r.g.h * (o.scale || 3) / K + 'px'; },
     _script: n => startScript(n), _acts: () => acts.map(a => ({ k: a.kind, st: a.st, x: Math.round(a.x), away: a.away > Date.now(), hidden: a.el.hidden })), _quad: quadGrid, _person: personGrid, _paint: paint, DEFLOOK
   };
   window.PocketPet = PocketPet;

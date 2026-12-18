@@ -34,8 +34,8 @@ let tt = 0;
 function toast(m, bad) { const t = $('#toast'); t.textContent = m; t.className = 'show' + (bad ? ' err' : ''); clearTimeout(tt); tt = setTimeout(() => { t.className = ''; }, 3200); }
 function modal(html, wire) {
   const m = $('#modal'); m.hidden = false; m.innerHTML = '<div class="sheet">' + html + '</div>';
-  const close = () => { m.hidden = true; m.innerHTML = ''; };
-  m.onclick = e => { if (e.target === m) close(); };
+  const close = () => { m.hidden = true; m.innerHTML = ''; S.mclose = null; };
+  S.mclose = close; m.onclick = e => { if (e.target === m) close(); };
   if (wire) wire($('.sheet', m), close); return close;
 }
 const ask = (title, label, val = '', multi = false) => new Promise(res => {
@@ -121,10 +121,236 @@ function dictate(target, btn) {
   r.start();
 }
 
+
+/* ---------- 1.9.8: menu bubble (collapse the tab bar into one round button you can drag along the bottom) */
+const NAV = { mode: 'bar', open: false, x: 1 };
+const IC_DOWN = '<svg class="ic" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>', IC_PIN = '<svg class="ic" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/></svg>';
+function navPlace() { const b = $('#bub'); if (!b) return; const m = 14, w = 54; b.style.left = Math.round(m + NAV.x * Math.max(0, window.innerWidth - w - 2 * m)) + 'px'; }
+function navIcon() { const on = $('#tabs button.on') || $('#tabs button[data-tab="settings"]'); const sv = on && on.querySelector('svg'); $('#bub').innerHTML = sv ? sv.outerHTML : ''; }
+function navApply() {
+  document.body.classList.toggle('navb', NAV.mode === 'bubble'); document.body.classList.toggle('navopen', NAV.mode === 'bubble' && NAV.open);
+  const t = $('#tcol'); t.innerHTML = NAV.mode === 'bubble' ? IC_PIN : IC_DOWN; t.setAttribute('aria-label', NAV.mode === 'bubble' ? 'Keep the menu open' : 'Collapse the menu'); navIcon(); navPlace();
+}
+async function navInit() {
+  NAV.mode = await kget('navmode', 'bar') === 'bubble' ? 'bubble' : 'bar'; const x = await kget('bubx', 1); NAV.x = typeof x === 'number' ? Math.max(0, Math.min(1, x)) : 1; navApply();
+  const b = $('#bub'); let hold = 0, drag = false, moved = false, sx = 0;
+  const setX = cx => { const m = 14, w = 54, span = Math.max(1, window.innerWidth - w - 2 * m); NAV.x = Math.max(0, Math.min(1, (cx - w / 2 - m) / span)); navPlace(); };
+  b.addEventListener('pointerdown', e => { moved = false; drag = false; sx = e.clientX; try { b.setPointerCapture(e.pointerId); } catch (x) { } hold = setTimeout(() => { drag = true; b.classList.add('drag'); if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) { } }, 350); });
+  b.addEventListener('pointermove', e => { if (drag) { e.preventDefault(); moved = true; setX(e.clientX); } else if (Math.abs(e.clientX - sx) > 10) clearTimeout(hold); });
+  const end = async e => { clearTimeout(hold); b.classList.remove('drag'); if (drag) { drag = false; await kset('bubx', NAV.x); return; } if (e.type === 'pointerup' && Math.abs(e.clientX - sx) <= 10) { NAV.open = true; navApply(); } };
+  b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end);
+  $('#tcol').onclick = async () => { if (NAV.mode === 'bubble') { NAV.mode = 'bar'; NAV.open = false; await kset('navmode', 'bar'); toast('Menu kept open'); } else { NAV.mode = 'bubble'; NAV.open = false; await kset('navmode', 'bubble'); toast('Menu collapsed. Hold the bubble to move it.'); } navApply(); };
+  document.addEventListener('pointerdown', e => { if (NAV.mode === 'bubble' && NAV.open && !e.target.closest('#tabs') && !e.target.closest('#bub')) { NAV.open = false; navApply(); } }, true);
+  window.addEventListener('resize', navPlace);
+  if (window.PocketPet) window.PocketPet.nav = () => { const r = b.getClientRects().length ? b.getBoundingClientRect() : null; return { bubble: NAV.mode === 'bubble' && !NAV.open, rect: r ? { x0: r.left, x1: r.right } : null }; };
+}
+
+
+/* ---------- 1.9.8: Library (read your own books and books you import) */
+const decodeText = u8 => { let t = new TextDecoder('utf-8').decode(u8); if ((t.match(/\uFFFD/g) || []).length > 8) t = new TextDecoder('windows-1252').decode(u8); return t.replace(/^\uFEFF/, ''); };
+function htmlDoc(html) {
+  const d = new DOMParser().parseFromString(html, 'text/html'); d.querySelectorAll('script,style,nav,svg,head,noscript').forEach(n => n.remove());
+  const sel = 'p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,dt,dd,figcaption', els = [...d.body.querySelectorAll(sel)].filter(e => !e.querySelector(sel)), paras = [];
+  els.forEach(e => { const t = e.textContent.replace(/\s+/g, ' ').trim(); if (t) paras.push(t); });
+  if (!paras.length) (d.body.textContent || '').split(/\n+/).forEach(l => { l = l.replace(/\s+/g, ' ').trim(); if (l) paras.push(l); });
+  const h = d.body.querySelector('h1,h2,h3'); return { title: h ? h.textContent.replace(/\s+/g, ' ').trim().slice(0, 90) : '', paras };
+}
+function splitText(text) {
+  const lines = text.replace(/\r/g, '').split('\n'), idx = [], isHead = l => { l = l.trim(); return l.length > 0 && l.length < 70 && (/^(chapter|part|book|prologue|epilogue|interlude|section)\b/i.test(l) || /^([IVXLC]{1,7}|\d{1,3})[.)]?$/.test(l)); };
+  lines.forEach((l, i) => { if (isHead(l) && (i === 0 || !lines[i - 1].trim())) idx.push(i); });
+  const out = [];
+  if (idx.length >= 3) {
+    if (idx[0] > 0) { const pre = lines.slice(0, idx[0]).filter(x => x.trim()).join('\n'); if (words(pre) > 150) out.push({ title: 'Front matter', text: pre }); }
+    idx.forEach((s, k) => { const e = k + 1 < idx.length ? idx[k + 1] : lines.length; let title = lines[s].trim(), body = lines.slice(s + 1, e); const nx = body.findIndex(x => x.trim()); if (/^(chapter\s+\w+|part\s+\w+|[IVXLC]+|\d+)[.)]?$/i.test(title) && nx >= 0 && nx < 2 && body[nx].trim().length < 60 && !/[.!?]$/.test(body[nx].trim())) { title += ': ' + body[nx].trim(); body.splice(nx, 1); } const t = body.filter(x => x.trim()).map(x => x.trim()).join('\n'); if (t) out.push({ title: title.slice(0, 90), text: t }); });
+  }
+  if (out.length >= 2) return out;
+  const paras = lines.map(x => x.trim()).filter(Boolean), chunks = []; let cur = [], n = 0;
+  paras.forEach(p => { cur.push(p); n += words(p); if (n >= 3500) { chunks.push(cur.join('\n')); cur = []; n = 0; } }); if (cur.length) chunks.push(cur.join('\n'));
+  return chunks.map((t, i) => ({ title: chunks.length > 1 ? 'Part ' + (i + 1) : 'Text', text: t }));
+}
+async function unzipBin(buf, want) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf); let e = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('That file is not a valid book.');
+  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true); const out = {}, dec = new TextDecoder();
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cm = dv.getUint16(p + 32, true), off = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nl)); p += 46 + nl + el + cm; if (!want(name)) continue;
+    const start = off + 30 + dv.getUint16(off + 26, true) + dv.getUint16(off + 28, true), data = u8.subarray(start, start + csize);
+    if (method === 0) out[name] = data; else if (method === 8) out[name] = new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  }
+  return out;
+}
+const xmlDoc = t => new DOMParser().parseFromString(t, 'application/xml');
+const resolvePath = (base, href) => { const parts = (base.replace(/[^/]*$/, '') + decodeURIComponent(href.split('#')[0])).split('/'), o = []; parts.forEach(p => { if (p === '..') o.pop(); else if (p && p !== '.') o.push(p); }); return o.join('/'); };
+async function importEpub(buf) {
+  const all0 = await unzipBin(buf, n => !/\.(ttf|otf|woff2?|mp3|mp4)$/i.test(n)), names = Object.keys(all0), dec = new TextDecoder();
+  const get1 = n => all0[n] ? dec.decode(all0[n]) : null; const cont = get1('META-INF/container.xml'); if (!cont) throw new Error('That EPUB looks damaged.');
+  const opfPath = (xmlDoc(cont).querySelector('rootfile') || {}).getAttribute && xmlDoc(cont).querySelector('rootfile').getAttribute('full-path'); const opfT = get1(opfPath); if (!opfT) throw new Error('Could not read the EPUB’s contents list.');
+  if (/encryption\.xml/.test(names.join(' ')) && /EncryptedData/.test(get1('META-INF/encryption.xml') || '') && !/IDPF|obfuscation|font/i.test(get1('META-INF/encryption.xml') || '')) throw new Error('This book is protected with DRM, so it can’t be opened here.');
+  const opf = xmlDoc(opfT), q = (s, r) => (r || opf).querySelector(s), title = (q('metadata > *|title, title') || {}).textContent, author = (q('metadata > *|creator, creator') || {}).textContent;
+  const man = {}; opf.querySelectorAll('manifest > item').forEach(i => { man[i.getAttribute('id')] = { href: i.getAttribute('href'), type: i.getAttribute('media-type') || '', prop: i.getAttribute('properties') || '' }; });
+  const spine = [...opf.querySelectorAll('spine > itemref')].map(r => man[r.getAttribute('idref')]).filter(Boolean);
+  // table of contents titles
+  const toc = {}; const ncxItem = Object.values(man).find(m => /ncx/.test(m.type)), navItem = Object.values(man).find(m => /nav/.test(m.prop));
+  if (navItem) { const t = get1(resolvePath(opfPath, navItem.href)); if (t) { const d = new DOMParser().parseFromString(t, 'text/html'); d.querySelectorAll('nav a[href]').forEach(a => { const k = resolvePath(resolvePath(opfPath, navItem.href), a.getAttribute('href')); if (!toc[k]) toc[k] = a.textContent.replace(/\s+/g, ' ').trim(); }); } }
+  if (ncxItem && !Object.keys(toc).length) { const t = get1(resolvePath(opfPath, ncxItem.href)); if (t) xmlDoc(t).querySelectorAll('navPoint').forEach(np => { const c = np.querySelector('content'), l = np.querySelector('navLabel > text, navLabel text'); if (c && l) { const k = resolvePath(resolvePath(opfPath, ncxItem.href), c.getAttribute('src')); if (!toc[k]) toc[k] = l.textContent.trim(); } }); }
+  const chapters = []; let carry = null;
+  for (const it of spine) {
+    if (!/html|xml/.test(it.type)) continue; const path = resolvePath(opfPath, it.href), html = get1(path); if (!html) continue;
+    const d = htmlDoc(html); if (!d.paras.length) continue; const text = d.paras.join('\n'), t = toc[path] || d.title || '';
+    if (words(text) < 60 && !t) { carry = (carry ? carry + '\n' : '') + text; continue; }
+    if (words(text) < 60 && /^(copyright|contents|title|cover|dedication)/i.test(t)) continue;
+    chapters.push({ title: t || 'Section ' + (chapters.length + 1), text: (carry ? carry + '\n' : '') + text }); carry = null;
+  }
+  if (!chapters.length) throw new Error('Could not find any text in that EPUB.');
+  chapters.forEach((c, i) => { if (/^section \d+$/i.test(c.title) && i === 0) c.title = 'Beginning'; });
+  let cover = null; const cm = [...opf.querySelectorAll('metadata > meta')].find(m => m.getAttribute('name') === 'cover'), ci = Object.values(man).find(m => /cover-image/.test(m.prop)) || (cm && man[cm.getAttribute('content')]);
+  if (ci) { const bytes = all0[resolvePath(opfPath, ci.href)]; if (bytes) cover = await downscale(new Blob([bytes], { type: ci.type || 'image/jpeg' }), 360).catch(() => null); }
+  return { title: (title || '').trim(), author: (author || '').trim(), chapters, cover };
+}
+async function importDocx(buf) {
+  const f = await unzipBin(buf, n => n === 'word/document.xml'), x = f['word/document.xml']; if (!x) throw new Error('Could not find the text in that DOCX.');
+  const d = xmlDoc(new TextDecoder().decode(x)), chapters = []; let cur = { title: '', paras: [] };
+  d.querySelectorAll('w\\:p, p').forEach(p => { const st = p.querySelector('w\\:pStyle, pStyle'), sv = st ? (st.getAttribute('w:val') || st.getAttribute('val') || '') : '', t = [...p.querySelectorAll('w\\:t, t')].map(n => n.textContent).join(''); if (!t.trim()) return;
+    if (/^Heading ?[12]$|^Title$/i.test(sv)) { if (cur.paras.length) chapters.push({ title: cur.title || 'Section ' + (chapters.length + 1), text: cur.paras.join('\n') }); cur = { title: t.trim().slice(0, 90), paras: [] }; } else cur.paras.push(t.trim()); });
+  if (cur.paras.length) chapters.push({ title: cur.title || 'Text', text: cur.paras.join('\n') });
+  if (chapters.length < 2) { const all1 = chapters.map(c => c.text).join('\n'); return { chapters: splitText(all1) }; } return { chapters };
+}
+function palmLZ(inp) { const out = []; let i = 0; while (i < inp.length) { const c = inp[i++]; if (c === 0 || (c >= 9 && c <= 0x7f)) out.push(c); else if (c >= 1 && c <= 8) { for (let k = 0; k < c && i < inp.length; k++) out.push(inp[i++]); } else if (c >= 0xc0) { out.push(32, c ^ 0x80); } else { const c2 = (c << 8) | inp[i++], dist = (c2 >> 3) & 0x7ff, len = (c2 & 7) + 3; for (let k = 0; k < len; k++) out.push(out[out.length - dist]); } } return Uint8Array.from(out); }
+function importMobi(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), nrec = dv.getUint16(76), offs = []; for (let i = 0; i < nrec; i++) offs.push(dv.getUint32(78 + i * 8)); offs.push(u8.length);
+  const r0 = offs[0], comp = dv.getUint16(r0), nText = dv.getUint16(r0 + 8), crypt = dv.getUint16(r0 + 12); if (crypt) throw new Error('This book is protected with DRM, so it can’t be opened here.');
+  if (comp !== 1 && comp !== 2) throw new Error('This MOBI uses a compression Pocket can’t read. Convert it to EPUB with the free Calibre app.');
+  let cp = 1252, flags = 0, name = ''; if (String.fromCharCode(u8[r0 + 16], u8[r0 + 17], u8[r0 + 18], u8[r0 + 19]) === 'MOBI') { const hl = dv.getUint32(r0 + 20); cp = dv.getUint32(r0 + 28); if (hl >= 0xe4) flags = dv.getUint16(r0 + 0xf2); const fo = dv.getUint32(r0 + 84), fl = dv.getUint32(r0 + 88); name = new TextDecoder().decode(u8.subarray(r0 + fo, r0 + fo + fl)); }
+  const parts = [];
+  for (let i = 1; i <= nText && i < nrec; i++) {
+    let d = u8.subarray(offs[i], offs[i + 1]); let trail = 0, f = flags >> 1; while (f) { if (f & 1) { let size = 0, sh = 0; for (let k = d.length - trail - 1; k >= 0; k--) { const b = d[k]; size |= (b & 0x7f) << sh; sh += 7; if (b & 0x80) break; } trail += size; } f >>= 1; } if (flags & 1) trail += (d[d.length - trail - 1] & 3) + 1;
+    d = d.subarray(0, Math.max(0, d.length - trail)); parts.push(comp === 2 ? palmLZ(d) : d);
+  }
+  let total = 0; parts.forEach(p => total += p.length); const all1 = new Uint8Array(total); let o = 0; parts.forEach(p => { all1.set(p, o); o += p.length; });
+  const html = new TextDecoder(cp === 65001 ? 'utf-8' : 'windows-1252').decode(all1);
+  const toText = h => h.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<\/(p|div|h\d|li|tr)>|<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#(\d+);/g, (m, n) => String.fromCharCode(+n)).split('\n').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+  const secs = html.split(/<mbp:pagebreak\s*\/?>/i).map(toText).filter(t => words(t) > 40); let chapters;
+  if (secs.length >= 2 && secs.length < 500) chapters = secs.map((t, i) => { const l = t.split('\n'); const first = l[0].length < 70 && l.length > 1 ? l.shift() : ''; return { title: first || 'Section ' + (i + 1), text: l.join('\n') }; }); else chapters = splitText(toText(html));
+  if (!chapters.length) throw new Error('Could not find any text in that book.'); return { title: name.trim(), author: '', chapters };
+}
+async function importPdf(buf) {
+  const u8 = new Uint8Array(buf), s = new TextDecoder('latin1').decode(u8); if (/\/Encrypt\b/.test(s.slice(-4000))) throw new Error('This PDF is protected, so it can’t be read here.');
+  const texts = []; let pos = 0;
+  while (true) {
+    const a = s.indexOf('stream', pos); if (a < 0) break; const e = s.indexOf('endstream', a); if (e < 0) break; pos = e + 9; const dictStart = s.lastIndexOf('<<', a), dict = s.slice(Math.max(0, dictStart), a);
+    let st = a + 6; if (s[st] === '\r') st++; if (s[st] === '\n') st++; let en = e; if (s[en - 1] === '\n') en--; if (s[en - 1] === '\r') en--; let bytes = u8.subarray(st, en);
+    if (/FlateDecode/.test(dict)) { if (!window.DecompressionStream) continue; try { bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); } catch (er) { continue; } }
+    else if (/\/Filter/.test(dict)) continue;
+    const t = new TextDecoder('latin1').decode(bytes); if (!/\bBT\b/.test(t) || /\/Subtype\s*\/Image/.test(dict)) continue;
+    const lines = []; let line = '', last = null;
+    const tokRe = /\[((?:[^\]\\]|\\.)*)\]\s*TJ|\(((?:[^()\\]|\\.)*)\)\s*(?:Tj|'|")|<([0-9A-Fa-f\s]+)>\s*Tj|(-?[\d.]+)\s+(-?[\d.]+)\s+(?:Td|TD)|\bT\*|\bET\b/g; let m;
+    const unesc = x => x.replace(/\\([nrtbf()\\])|\\(\d{1,3})/g, (q, c, o) => c ? ({ n: '\n', r: '', t: ' ', b: '', f: '' }[c] || c) : String.fromCharCode(parseInt(o, 8)));
+    while ((m = tokRe.exec(t))) {
+      if (m[1] != null) { const parts = m[1].match(/\((?:[^()\\]|\\.)*\)|-?[\d.]+/g) || []; parts.forEach(p => { if (p[0] === '(') line += unesc(p.slice(1, -1)); else if (parseFloat(p) < -180) line += ' '; }); }
+      else if (m[2] != null) line += unesc(m[2]);
+      else if (m[3] != null) { const h = m[3].replace(/\s/g, ''); if (h.length % 4 === 0 && /^(00[0-9A-Fa-f]{2})+$/.test(h)) for (let i = 0; i < h.length; i += 4) line += String.fromCharCode(parseInt(h.slice(i + 2, i + 4), 16)); }
+      else if (m[4] != null) { if (Math.abs(parseFloat(m[5])) > 1) { if (line.trim()) lines.push(line.trim()); line = ''; } else line += ' '; }
+      else if (m[0] === 'T*' || m[0] === 'ET') { if (line.trim()) lines.push(line.trim()); line = ''; }
+    }
+    if (line.trim()) lines.push(line.trim()); if (lines.length) texts.push(lines.join('\n').replace(/([a-z,])\n([a-z])/g, '$1 $2'));
+  }
+  const text = texts.join('\n\n'), letters = (text.match(/[A-Za-z]/g) || []).length;
+  return { text, ok: text.length > 800 && letters / Math.max(1, text.length) > .55 };
+}
+async function importBook(f) {
+  const ext = (f.name.split('.').pop() || '').toLowerCase(), base = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim(); let r;
+  if (['epub', 'docx', 'pdf', 'mobi', 'azw3', 'azw', 'prc'].includes(ext) && !window.DecompressionStream && ext !== 'mobi' && ext !== 'azw3' && ext !== 'azw' && ext !== 'prc') throw new Error('This phone’s browser is too old for that format. Update iOS, or use TXT.');
+  if (ext === 'epub') r = await importEpub(await f.arrayBuffer());
+  else if (ext === 'docx') r = await importDocx(await f.arrayBuffer());
+  else if (['mobi', 'azw3', 'azw', 'prc'].includes(ext)) r = importMobi(await f.arrayBuffer());
+  else if (ext === 'pdf') { const p = await importPdf(await f.arrayBuffer()); r = p.ok ? { chapters: splitText(p.text), note: 'Text was pulled out of the PDF, so layout, pictures and page order may differ.' } : { chapters: [{ title: 'PDF', text: 'This PDF could not be turned into readable text on the phone (it is probably scanned or uses special fonts). Tap “Open original PDF” on the book page to read it in Safari’s viewer.' }], pdfOnly: true }; r.pdf = true; }
+  else if (['html', 'htm', 'xhtml'].includes(ext)) { const d = htmlDoc(await f.text()); r = { title: d.title, chapters: splitText(d.paras.join('\n')) }; }
+  else if (['txt', 'md', 'text'].includes(ext)) r = { chapters: splitText(decodeText(new Uint8Array(await f.arrayBuffer()))) };
+  else throw new Error('Pocket can open EPUB, TXT, HTML, DOCX, MOBI and PDF files. Kindle and Apple Books purchases are protected and cannot be opened here.');
+  r.chapters = r.chapters.filter(c => c.text && c.text.trim()); if (!r.chapters.length) throw new Error('No readable text was found in that file.');
+  r.title = (r.title || '').trim() || base; r.format = ext.toUpperCase(); return r;
+}
+window.PocketLib = { importBook: f => importBook(f), importPdf: b => importPdf(b) };
+async function hydrate(w) { if (w && w.lib && !w._h) { const t = await kget('bk_' + w.id, []); w.chapters.forEach((c, i) => { c.text = t[i] || ''; }); w._h = 1; } return w; }
+const putLib = w => { const o = Object.assign({}, w); delete o._h; o.chapters = w.chapters.map(c => ({ id: c.id, title: c.title, words: c.words != null ? c.words : words(c.text || ''), status: 'done' })); return put('works', o); };
+async function saveImported(b, file) {
+  const id = uid(), texts = b.chapters.map(c => c.text.trim());
+  const w = { id, title: b.title.slice(0, 200), author: (b.author || '').slice(0, 120), type: 'book', lib: true, format: b.format, status: 'complete', genres: [], request: '', tone: '', bible: '', created: now(), updated: now(), links: [], note: b.note || '', pdf: !!b.pdf, pdfOnly: !!b.pdfOnly,
+    cover: b.cover ? { img: b.cover } : undefined, chapters: b.chapters.map((c, i) => ({ id: uid(), title: c.title || 'Chapter ' + (i + 1), words: words(texts[i]), status: 'done' })) };
+  await kset('bk_' + id, texts); if (b.pdf) await kset('pdf_' + id, file); await put('works', w); return w;
+}
+const fmtMB = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB';
+async function progOf(w) { return await kget('prog_' + w.id, null); }
+const pctOf = (w, p) => { if (!p) return 0; const i = Math.max(0, w.chapters.findIndex(c => c.id === p.c)), n = w.chapters.length || 1; return Math.min(100, Math.round(((i + (p.r || 0)) / n) * 100)); };
+const shelfOf = (w, p) => w.shelf || (p ? 'reading' : 'toread');
+async function vLibrary() {
+  setBar('Library'); const ws = (await all('works')).filter(w => w.lib || (w.chapters || []).some(c => (c.text || '').trim())); const pr = {}; for (const w of ws) pr[w.id] = await progOf(w);
+  const f = S.lfilter || 'all', list = ws.filter(w => f === 'all' || (f === 'mine' ? !w.lib : f === 'imp' ? w.lib : shelfOf(w, pr[w.id]) === f)).sort((a, b) => ((pr[b.id] || {}).at || b.updated || 0) - ((pr[a.id] || {}).at || a.updated || 0));
+  let h = `<div class="chips">${[['all', 'All'], ['reading', 'Reading'], ['toread', 'To read'], ['done', 'Finished'], ['mine', 'My stories'], ['imp', 'Imported']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-lf="${k}">${l}</button>`).join('')}</div>`;
+  const rec = ws.filter(w => pr[w.id] && !(w.shelf === 'done')).sort((a, b) => pr[b.id].at - pr[a.id].at)[0];
+  if (rec && f === 'all') h += `<div class="cont tap" data-bk="${rec.id}" data-go="1"><div class="rcov${covCls(rec)}" style="${covBg(rec)}">${covLetter(rec)}</div><div class="meta"><div class="k">Continue reading</div><div class="t">${esc(rec.title)}</div><div class="m">${pctOf(rec, pr[rec.id])}% · ${ago(pr[rec.id].at)} ago</div></div>${CHEV}</div>`;
+  h += `<div class="banner tap" id="libimp"><div><b>Add a book</b><span>EPUB, TXT, HTML, DOCX, MOBI or PDF from your Files</span></div><i>📥</i></div><input type="file" id="libf" multiple hidden accept=".epub,.txt,.md,.html,.htm,.xhtml,.docx,.mobi,.azw3,.azw,.prc,.pdf">`;
+  if (!ws.length) h += `<div class="empty2"><div class="glyph">${BOOK}</div><h3>Your library</h3><p>Books you write in Pocket and books you add from your Files all live here, ready to read with your fonts, voices, bookmarks and highlights. Books stay on this phone.</p></div>`;
+  else if (!list.length) h += '<p class="mut" style="text-align:center;margin:30px 0">Nothing on this shelf yet.</p>';
+  else h += `<div class="shelf">${list.map(w => { const p = pr[w.id], pc = pctOf(w, p); return `<div class="bk tap" data-bk="${w.id}"><div class="bkc${covCls(w)}" style="${covBg(w)}">${w.cover && w.cover.img ? '' : '<span>' + esc(w.title) + '</span>'}${w.lib ? `<em>${esc(w.format || '')}</em>` : ''}${p ? `<i style="width:${pc}%"></i>` : ''}</div><div class="t">${esc(w.title)}</div><div class="m">${w.lib ? esc(w.author || 'Imported') : 'My story'}${p ? ' · ' + pc + '%' : ''}</div></div>`; }).join('')}</div>`;
+  h += '<div class="mut" id="libst" style="text-align:center;margin:18px 0 0;font-size:13px"></div>';
+  $('#view').innerHTML = h;
+  $$('[data-lf]').forEach(b => b.onclick = () => { S.lfilter = b.dataset.lf; vLibrary(); });
+  $$('[data-bk]').forEach(b => b.onclick = () => { if (b.dataset.go) return openBook(b.dataset.bk, true); nav(() => vBook(b.dataset.bk)); });
+  $('#libimp').onclick = () => $('#libf').click();
+  $('#libf').onchange = async e => { const fs = [...e.target.files]; if (!fs.length) return; let ok = 0; for (const f of fs) { try { toast('Reading ' + f.name + '…'); const b = await importBook(f); await saveImported(b, f); ok++; } catch (er) { toast((er && er.message) || 'Could not open ' + f.name, true); await new Promise(r => setTimeout(r, 1800)); } } if (ok) toast(ok + (ok > 1 ? ' books' : ' book') + ' added'); vLibrary(); };
+  if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => { const el = $('#libst'); if (el && e.quota) el.textContent = 'Library space used on this phone: ' + fmtMB(e.usage || 0) + ' of about ' + fmtMB(e.quota); }).catch(() => { });
+}
+async function openBook(id, resume, idx, ratio) {
+  const w = await get('works', id); if (!w) return; await hydrate(w); if (w.pdfOnly) return openPdf(w);
+  const p = await progOf(w); let i = 0, r = 0; if (idx != null) { i = idx; r = ratio || 0; } else if (resume && p) { i = Math.max(0, w.chapters.findIndex(c => c.id === p.c)); r = p.r || 0; }
+  S.libBook = id; openReader(w, i, r);
+}
+async function openPdf(w) { const b = await kget('pdf_' + w.id, null); if (!b) return toast('The original PDF is no longer stored. Add it again.', true); const url = URL.createObjectURL(b); const a = window.open(url, '_blank'); if (!a) location.href = url; }
+async function vBook(id) {
+  const w = await get('works', id); if (!w) return pop(); setBar(w.title, true); const p = await progOf(w), pc = pctOf(w, p), sh = shelfOf(w, p), nw = w.chapters.reduce((n, c) => n + (c.words != null ? c.words : words(c.text || '')), 0);
+  const stage = w.lib ? '' : `<button class="btn" id="bkw" style="margin-top:8px;width:100%">✍️ Open to write</button>`;
+  $('#view').innerHTML = `<div class="bkhead"><div class="bkc big${covCls(w)}" style="${covBg(w)}">${w.cover && w.cover.img ? '' : '<span>' + esc(w.title) + '</span>'}</div><div class="meta"><h2>${esc(w.title)}</h2><div class="mut">${esc(w.author || (w.lib ? 'Unknown author' : 'Written in Pocket'))}</div><div class="mut" style="margin-top:6px">${w.chapters.length} chapter${w.chapters.length === 1 ? '' : 's'} · ${nw.toLocaleString()} words${w.format ? ' · ' + esc(w.format) : ''}</div>${p ? `<div class="rbar2"><i style="width:${pc}%"></i></div><div class="mut">${pc}% read</div>` : ''}</div></div>
+    <div class="row" style="margin:12px 0"><button class="btn primary" id="bkr" style="flex:1">${w.pdfOnly ? 'Open original PDF' : p ? 'Continue reading' : 'Start reading'}</button></div>${stage}
+    ${w.note ? `<p class="mut" style="margin:10px 0">${esc(w.note)}</p>` : ''}${w.pdf && !w.pdfOnly ? '<button class="btn" id="bkpdf" style="margin-top:8px;width:100%">Open original PDF</button>' : ''}
+    <div class="chips" style="margin-top:14px">${[['toread', 'To read'], ['reading', 'Reading'], ['done', 'Finished']].map(([k, l]) => `<button class="chip ${sh === k ? 'on' : ''}" data-sh="${k}">${l}</button>`).join('')}</div>
+    <div class="row" style="flex-wrap:wrap;gap:8px;margin:10px 0"><button class="btn sm" id="bks">🔎 Search in book</button><button class="btn sm" id="bkb">🔖 Bookmarks</button>${w.lib ? '<button class="btn sm" id="bkl">✨ Learn its style</button><button class="btn sm" id="bkc">🧩 Find characters</button><button class="btn sm" id="bkt">✏️ Edit details</button><button class="btn sm danger" id="bkd">🗑 Remove</button>' : ''}</div>
+    ${w.pdfOnly ? '' : `<div class="h2">Chapters</div>` + w.chapters.map((c, i) => `<div class="lrow tap" data-ch="${i}"><div class="meta"><div class="t">${esc(c.title)}</div><div class="m">${(c.words != null ? c.words : words(c.text || '')).toLocaleString()} words${p && p.c === c.id ? ' · you are here' : ''}</div></div>${CHEV}</div>`).join('')}`;
+  $('#bkr').onclick = () => openBook(id, true);
+  if ($('#bkw')) $('#bkw').onclick = () => { S.stack.pop(); nav(() => vWork(id)); }; if ($('#bkpdf')) $('#bkpdf').onclick = () => openPdf(w);
+  $$('[data-sh]').forEach(b => b.onclick = async () => { w.shelf = b.dataset.sh; w.lib ? await putLib(w) : await saveWork(w, false); vBook(id); });
+  $$('[data-ch]').forEach(b => b.onclick = () => openBook(id, false, +b.dataset.ch, 0));
+  $('#bks').onclick = () => bookSearchSheet(id); $('#bkb').onclick = () => bookmarksSheet(w);
+  if ($('#bkl')) $('#bkl').onclick = async () => { const bw = await hydrate(await get('works', id)); let text = bw.chapters.map(c => c.text).join('\n'); if (text.length > 1300000) { const a = Math.floor(text.length * .05); text = text.slice(a, a + 1200000); } toast('Measuring the style…'); await new Promise(r => setTimeout(r, 40)); const pa = analyzeStyle(text); if (!pa) return toast('Too little text to learn from.', true); const st = await kget('styles', []); st.push({ id: uid(), name: w.title.slice(0, 60), book: w.title.slice(0, 80), words: pa.total, guide: styleGuide(pa), added: now() }); await kset('styles', st); toast('Style learned. Find it under Learned style in any story.'); };
+  if ($('#bkc')) $('#bkc').onclick = () => scanBookSheet(id);
+  if ($('#bkt')) $('#bkt').onclick = () => modal(`<h3>Edit details</h3><label>Title</label><input type="text" id="et1" value="${esc(w.title)}"><label>Author</label><input type="text" id="et2" value="${esc(w.author || '')}"><div class="row sp" style="margin-top:12px"><button class="btn" data-a="c">Cancel</button><button class="btn primary" data-a="s">Save</button></div>`, (sh, close) => { sh.querySelector('[data-a=c]').onclick = close; sh.querySelector('[data-a=s]').onclick = async () => { w.title = (sh.querySelector('#et1').value || w.title).slice(0, 200); w.author = sh.querySelector('#et2').value.slice(0, 120); await putLib(w); close(); vBook(id); }; });
+  if ($('#bkd')) $('#bkd').onclick = async () => { if (!await yes('Remove this book?', 'It is deleted from this phone. Your bookmarks and highlights for it go too.', 'Remove')) return; await del('works', id); await kset('bk_' + id, null); await kset('pdf_' + id, null); await kset('prog_' + id, null); toast('Book removed'); S.stack = []; vLibrary(); };
+}
+async function bookSearchSheet(id) {
+  const w = await hydrate(await get('works', id));
+  modal(`<h3>Search in this book</h3><input type="search" id="bsq" placeholder="A word or phrase" autofocus><div id="bsr" style="margin-top:10px;max-height:52vh;overflow:auto"></div><button class="btn" data-a="x" style="margin-top:12px">Close</button>`, (sh, close) => {
+    sh.querySelector('[data-a=x]').onclick = close; let t = 0;
+    sh.querySelector('#bsq').oninput = e => { clearTimeout(t); t = setTimeout(() => { const q = e.target.value.trim().toLowerCase(), out = sh.querySelector('#bsr'); if (q.length < 2) { out.innerHTML = ''; return; } const hits = []; w.chapters.forEach((c, i) => { const tx = c.text || '', lo = tx.toLowerCase(); let p = 0, n = 0; while (n < 4 && (p = lo.indexOf(q, p)) >= 0) { hits.push({ i, p, s: tx.slice(Math.max(0, p - 40), p + q.length + 60).replace(/\s+/g, ' ') }); p += q.length; n++; } });
+      out.innerHTML = hits.length ? hits.slice(0, 40).map((h, k) => `<div class="card tap" data-h="${k}"><b>${esc(w.chapters[h.i].title)}</b><div class="mut">…${esc(h.s)}…</div></div>`).join('') : '<p class="mut">No matches.</p>';
+      out.querySelectorAll('[data-h]').forEach(b => b.onclick = () => { const h = hits[+b.dataset.h]; close(); openBook(id, false, h.i, w.chapters[h.i].text.length ? h.p / w.chapters[h.i].text.length : 0); }); }, 200); };
+  });
+}
+async function scanBookSheet(id) {
+  const w = await hydrate(await get('works', id)); const n = Math.min(5, w.chapters.length);
+  modal(`<h3>Find characters and places</h3><p class="mut">The cloud AI reads the first ${n} chapter${n > 1 ? 's' : ''} and adds the people, places and things it finds to your Assets. This sends that text to your cloud brain.</p><div id="bsp" class="mut"></div><div class="row sp" style="margin-top:12px"><button class="btn" data-a="x">Close</button><button class="btn primary" data-a="go">Start</button></div>`, (sh, close) => {
+    sh.querySelector('[data-a=x]').onclick = close;
+    sh.querySelector('[data-a=go]').onclick = async () => { const b = sh.querySelector('[data-a=go]'); b.disabled = true; try { const tmp = { id: w.id, title: w.title, chapters: w.chapters.slice(0, 5).map(c => ({ id: c.id, title: c.title, text: c.text })) }; const r = await scanWork(tmp, { maxParts: 3, progress: (i, k) => { sh.querySelector('#bsp').textContent = 'Reading chapter ' + i + ' of ' + k + '…'; } }); sh.querySelector('#bsp').innerHTML = `<b>Done.</b> ${r.added.length} new, ${r.updated} updated. Open the Assets tab to see them.`; } catch (er) { sh.querySelector('#bsp').innerHTML = '<span class="bad">' + esc(er.message || 'The cloud brain could not be reached.') + '</span>'; b.disabled = false; } };
+  });
+}
+
 /* ---------- tabs */
 function show(tab) {
   stopSpeak(); S.tab = tab; S.stack = []; S.cur = null; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  ({ stories: vStories, ideas: vIdeas, assets: vAssets, sync: vSync, settings: vSettings })[tab]();
+  if (NAV.mode === 'bubble' && NAV.open) { NAV.open = false; navApply(); } navIcon();
+  ({ stories: vStories, ideas: vIdeas, assets: vAssets, library: vLibrary, sync: vSync, settings: vSettings })[tab]();
 }
 
 /* ---------- stories */
@@ -139,7 +365,7 @@ async function newStory() {
   await put('works', w); nav(() => vWork(w.id));
 }
 async function vStories() {
-  setBar('Stories'); const every = sortNew(await all('works')), f = S.sfilter || 'all';
+  setBar('Stories'); const every = sortNew((await all('works')).filter(w => !w.lib)), f = S.sfilter || 'all';
   const ws = every.filter(w => f === 'all' || (f === 'done' ? w.status === 'complete' : w.status !== 'complete'));
   let h = every.length ? `<div class="chips">${[['all', 'All'], ['draft', 'Drafts'], ['done', 'Complete']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-sf="${k}">${l}</button>`).join('')}<button class="chip" id="srch2">🔎 Search</button></div>` : '';
   h += await goalCardHtml();
@@ -266,7 +492,7 @@ function scanAllSheet() {
   modal(`<h2>✨ Find assets in my stories</h2><p class="mut">Reads your chapters and adds the characters, places, creatures, factions, races and more it finds. It sends the chapter text to your cloud AI. Nothing you wrote is overwritten.</p><div class="row"><button class="btn primary" id="sa1">Start</button><button class="btn" data-a="x">Close</button></div><div id="sap" class="mut" style="margin-top:8px"></div><div id="sao"></div>`, (sh, close) => {
     sh.addEventListener('click', e => { if (e.target.dataset && e.target.dataset.a) close(); });
     $('#sa1', sh).onclick = async () => { const o = $('#sao', sh), stop = working(o, 'Reading'); $('#sa1', sh).disabled = true; S.scanning = true; let add = 0, upd = 0;
-      try { for (const w of await all('works')) { const r = await scanWork(w, { maxParts: 3, progress: (i, n) => { $('#sap', sh).textContent = w.title + ': chapter ' + i + ' of ' + n; } }); add += r.added.length; upd += r.updated; } stop(); o.innerHTML = `<div class="note">✅ Added ${add}, updated ${upd}.</div>`; $('#sap', sh).textContent = ''; } catch (e) { stop(); errBox(o, e); }
+      try { for (const w of (await all('works')).filter(x => !x.lib)) { const r = await scanWork(w, { maxParts: 3, progress: (i, n) => { $('#sap', sh).textContent = w.title + ': chapter ' + i + ' of ' + n; } }); add += r.added.length; upd += r.updated; } stop(); o.innerHTML = `<div class="note">✅ Added ${add}, updated ${upd}.</div>`; $('#sap', sh).textContent = ''; } catch (e) { stop(); errBox(o, e); }
       S.scanning = false; $('#sa1', sh).disabled = false; if (S.tab === 'assets') vAssets(); };
   });
 }
@@ -505,14 +731,14 @@ function surprise() {
 function stripWork(w) { return { id: w.id, title: w.title, type: w.type, status: w.status, genres: w.genres || [], request: w.request || '', tone: w.tone || '', bible: w.bible || '', format: w.format || 'prose', art_style: w.art_style || '', art_negative: w.art_negative || '', created: w.created, updated: w.updated, links: w.links || [],
   chapters: w.chapters.map(c => ({ id: c.id, title: c.title, beat: c.beat || '', text: c.text || '', summary: c.summary || '', status: c.status, updated: c.updated })) }; }
 async function buildBundle() {
-  const last = await kget('last_sync', 0); const works = (await all('works')).filter(w => (w.updated || 0) > last).map(stripWork);
+  const last = await kget('last_sync', 0); const works = (await all('works')).filter(w => !w.lib && (w.updated || 0) > last).map(stripWork);
   const as = (await all('assets')).filter(a => (a.updated || 0) > last).map(a => { const o = { id: a.id, type: a.type, name: a.name, summary: a.summary, aliases: a.aliases || [], fields: a.fields || {}, notes: a.notes || '', universe_id: a.universe_id || null, updated: a.updated, created: a.created };
     if (a.image && (a.img_changed || 0) > last) { if (a.fromLaptop) o.new_images = [a.image]; else o.image = a.image; } return o; });
   const unis = (await all('universes')).filter(u => (u.updated || u.created || 0) > last);
   return { v: 1, device: 'phone', made: now(), last_sync: last, works, assets: as, universes: unis, inbox: await all('inbox'), jobs: await all('jobs'), ack: await kget('acks', []) };
 }
 async function backupLocal(reason) {
-  const dump = { works: await all('works'), assets: await all('assets'), universes: await all('universes'), inbox: await all('inbox') };
+  const dump = { works: (await all('works')).filter(w => !w.lib), assets: await all('assets'), universes: await all('universes'), inbox: await all('inbox') };
   await put('backups', { id: uid(), at: now(), reason, data: JSON.stringify(dump) });
   const bs = (await all('backups')).sort((x, y) => y.at - x.at); for (const b of bs.slice(3)) await del('backups', b.id);
 }
@@ -591,8 +817,8 @@ function renderResult(r) {
 
 /* ---------- settings */
 async function vSettings() {
-  setBar('More'); const wk = await all('works'); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {});
-  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.7</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+  setBar('More'); const wk = (await all('works')).filter(w => !w.lib); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {});
+  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.8</span><button class="btn light sm" id="gosync">Sync</button></div></div>
     <div class="sec">Writing</div>
     <div class="mrow tap" id="lab"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2"/><path d="M9 8h6M9 12h4"/></svg><span>Style Lab</span>${CHEV}</div>
     <div class="mrow tap" id="gl"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12h.01"/></svg><span>Writing goal</span>${CHEV}</div>
@@ -605,12 +831,12 @@ async function vSettings() {
     <div class="sec">Your data</div>
     <div class="mrow tap" id="bku"><svg class="ic" viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1 0 8z"/></svg><span>Back up and restore</span>${CHEV}</div>
     <div class="sec">Settings</div>
-    <div class="card"><h3>Look</h3><label>Theme</label><select id="th">${['auto', 'light', 'dark'].map(x => `<option ${x === th ? 'selected' : ''}>${x}</option>`).join('')}</select><label>Reading voice speed</label><select id="rt">${[0.8, 1, 1.2, 1.5].map(x => `<option ${x === S.rate ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    <div class="card"><h3>Look</h3><label>Theme</label><select id="th">${['auto', 'light', 'dark'].map(x => `<option ${x === th ? 'selected' : ''}>${x}</option>`).join('')}</select><label>Menu</label><select id="nvm"><option value="bar" ${NAV.mode === 'bar' ? 'selected' : ''}>Tab bar (always shown)</option><option value="bubble" ${NAV.mode === 'bubble' ? 'selected' : ''}>Round bubble (hold and drag to move it)</option></select><label>Reading voice speed</label><select id="rt">${[0.8, 1, 1.2, 1.5].map(x => `<option ${x === S.rate ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
     <div class="card"><h3>Install on your home screen</h3><p class="mut">iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome menu → <b>Install app</b>. After that it opens like a normal app, with no internet needed.</p><button class="btn" id="pst">Ask the phone to keep my data safe</button><div class="mut" id="pstn"></div></div>
     <div class="card"><h3>Safety copies</h3><p class="mut">A copy is made automatically before each sync (last 3 are kept).</p>${bs.map(b => `<div class="row sp"><span class="mut">${new Date(b.at * 1000).toLocaleString()} · ${esc(b.reason)}</span><button class="btn sm" data-rs="${b.id}">Restore</button></div>`).join('') || '<span class="mut">None yet.</span>'}<button class="btn" id="bk" style="margin-top:8px">Make a copy now</button></div>
     <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><div class="row" style="margin-top:8px"><button class="btn" id="cs">Save</button><button class="btn" id="ctest">🩺 Test my AI providers</button></div></div>
-    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.7. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
-  $('#pal').onclick = paletteSheet; $('#pets').onclick = petSheet; $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#srch').onclick = searchSheet; $('#bku').onclick = backupSheet;
+    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.8. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
+  $('#nvm').onchange = async e => { NAV.mode = e.target.value; NAV.open = false; await kset('navmode', NAV.mode); navApply(); }; $('#pal').onclick = paletteSheet; $('#pets').onclick = petSheet; $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#srch').onclick = searchSheet; $('#bku').onclick = backupSheet;
   $('#gosync').onclick = () => show('sync');
   $('#th').onchange = async e => { await kset('theme', e.target.value); applyTheme(e.target.value); }; $('#rt').onchange = e => { S.rate = parseFloat(e.target.value); kset('rate', S.rate); };
   $('#pst').onclick = async () => { const ok = navigator.storage && navigator.storage.persist ? await navigator.storage.persist() : false; $('#pstn').textContent = ok ? 'Done: the phone won’t clear this app’s data when space runs low.' : 'The phone didn’t grant it. Installing to the home screen usually helps.'; };
@@ -683,11 +909,11 @@ function charLook(a) {
   return { hair, eye, skin, cloth, accent, pants: '#3a3a52', hairStyle: style === 'bald' ? 'short' : style, bald: style === 'bald', cloak: /\b(cloak|cape|mantle)\b/.test(t), hat: /\b(witch|wizard|mage|sorcer)/.test(t) || /\bpointed hat\b/.test(t) ? 'wizard' : /\b(cap|hood|beret)\b/.test(t) ? 'cap' : '', glasses: /\b(glasses|spectacles|monocle)\b/.test(t), scarf: /\bscarf\b/.test(t), ears: /\b(elf|elven|elvish)\b/.test(t) ? 'elf' : '', horns: /\b(horns?|demon|oni)\b/.test(t), belt: true, item: /\b(sword|blade|katana)\b/.test(t) ? 'sword' : /\b(staff|wand)\b/.test(t) ? 'staff' : '' };
 }
 function charTraits(a) { const f = a.fields || {}, t = [f.personality, f.role, a.summary].filter(Boolean).join(' ').toLowerCase(); return { lively: /\b(energetic|cheerful|playful|reckless|bold|loud|excitable|mischiev)/.test(t), calm: /\b(calm|quiet|shy|gentle|reserved|stoic|serene)/.test(t), reads: /\b(scholar|bookish|reader|librarian|wizard|mage|studious|clever|scribe|writer)/.test(t), aloof: /\b(cold|cruel|aloof|hostile|ruthless|villain|menacing|dangerous|vampire|assassin)/.test(t) }; }
-const PETCFG = { on: true, mode: 'pet', species: 'cat', fur: 'ginger', name: 'Mochi', size: 3, energy: 'normal', where: 'both', follow: 'chapter', withPet: true, season: true };
-function petMigrate(c) { c = Object.assign({}, c); if (c.kind && !c.mode) { c.mode = c.kind === 'character' ? 'character' : 'pet'; delete c.kind; if (c.size > 3) c.size = 3; } return c; }
+const PETCFG = { on: true, mode: 'pet', species: 'cat', fur: 'ginger', name: 'Mochi', sz: 2, energy: 'normal', where: 'both', follow: 'chapter', withPet: true, season: true };
+function petMigrate(c) { c = Object.assign({}, c); if (c.kind && !c.mode) { c.mode = c.kind === 'character' ? 'character' : 'pet'; delete c.kind; } if (c.sz == null) c.sz = c.size ? Math.max(1, Math.min(4, (c.size | 0) - 1)) : 2; delete c.size; return c; }
 let PCACHE = { k: '', v: null };
 async function petProvide(scope) {
-  const cur = S.cur; if (!cur) return null; const w = await get('works', cur.w); if (!w) return null;
+  const cur = S.cur || S.rcur; if (!cur) return null; const w = await hydrate(await get('works', cur.w)); if (!w) return null;
   const chs = scope === 'book' ? w.chapters : w.chapters.filter(c => c.id === cur.c), text = chs.map(c => c.text || '').join('\n\n'), key = scope + '|' + cur.w + '|' + cur.c + '|' + text.length;
   if (PCACHE.k === key) return PCACHE.v;
   const list = (await all('assets')).filter(a => a.type === 'character'); const parts = charParts(list); let best = null, bn = 0;
@@ -707,13 +933,13 @@ async function petSheet() {
     <label>Pet</label><select id="psp">${opt(Object.keys(PP.SPECIES).map(k => [k, PP.SPECIES[k]]), c.species)}</select>
     <label>Fur</label><div class="furs" id="pfur">${furHtml()}</div>
     <label>Pet's name</label><input id="pnm" value="${esc(c.name)}" maxlength="16">
-    <label>Size</label><select id="psz">${opt([[2, 'Small'], [3, 'Medium'], [4, 'Large']], c.size)}</select>
+    <label>Size</label><select id="psz">${opt([[1, 'Tiny'], [2, 'Small'], [3, 'Medium'], [4, 'Large']], c.sz)}</select>
     <label>How lively</label><select id="pen">${opt([['calm', 'Calm (naps a lot)'], ['normal', 'Normal'], ['playful', 'Playful']], c.energy)}</select>
     <label>Where</label><select id="pwh">${opt([['both', 'Reading and writing'], ['reading', 'Reading only'], ['writing', 'Writing only'], ['everywhere', 'Everywhere in the app']], c.where)}</select>
     <div class="row sp" style="margin-top:8px"><span>Festive hats in December</span><input type="checkbox" id="pse" ${c.season ? 'checked' : ''} style="width:22px;height:22px"></div>
     <div class="row sp" style="margin-top:12px"><button class="btn" data-a="c">Cancel</button><button class="btn primary" data-a="s">Save</button></div>`, (sheet, close) => {
     const prev = () => { const cv = sheet.querySelector('#ppv'); try { PP.preview(cv, { kind: 'pet', species: c.species, fur: c.fur, pose: 'sit', scale: 3 }); } catch (e) { } };
-    const live = () => { const k = sheet.querySelector('#pk').value; c.on = sheet.querySelector('#pon').checked; c.mode = k === 'pet' ? 'pet' : 'character'; if (k !== 'pet') c.follow = k.split(':')[1]; c.withPet = sheet.querySelector('#pwp').checked; c.name = (sheet.querySelector('#pnm').value || 'Mochi').trim(); c.size = +sheet.querySelector('#psz').value; c.energy = sheet.querySelector('#pen').value; c.where = sheet.querySelector('#pwh').value; c.season = sheet.querySelector('#pse').checked; sheet.querySelector('#pfw').hidden = c.mode === 'pet'; prev(); PP.apply(c); };
+    const live = () => { const k = sheet.querySelector('#pk').value; c.on = sheet.querySelector('#pon').checked; c.mode = k === 'pet' ? 'pet' : 'character'; if (k !== 'pet') c.follow = k.split(':')[1]; c.withPet = sheet.querySelector('#pwp').checked; c.name = (sheet.querySelector('#pnm').value || 'Mochi').trim(); c.sz = +sheet.querySelector('#psz').value; c.energy = sheet.querySelector('#pen').value; c.where = sheet.querySelector('#pwh').value; c.season = sheet.querySelector('#pse').checked; sheet.querySelector('#pfw').hidden = c.mode === 'pet'; prev(); PP.apply(c); };
     sheet.querySelectorAll('select,input').forEach(x => { x.onchange = live; x.oninput = live; });
     const wireFur = () => sheet.querySelectorAll('.fur').forEach(b => b.onclick = () => { c.fur = b.dataset.f; sheet.querySelectorAll('.fur').forEach(x => x.classList.toggle('on', x === b)); live(); });
     sheet.querySelector('#psp').onchange = () => { c.species = sheet.querySelector('#psp').value; c.fur = Object.keys(PP.COATS[c.species])[0]; sheet.querySelector('#pfur').innerHTML = furHtml(); wireFur(); live(); };
@@ -768,14 +994,14 @@ function prefSheet(o) {
 
 /* ---------- reading mode */
 function openReader(w, startIdx, startRatio) {
-  S.cur = { w: w.id, c: (w.chapters[startIdx] || {}).id };
+  S.rcur = { w: w.id, c: (w.chapters[startIdx] || {}).id }; S.rdOpen = () => { const b = $('#rx'); if (b) b.click(); };
   castFor(w).then(x => { S.cast = x; });
   let idx = startIdx, page = 0, pages = 1, W = 0, playing = false, raf = 0, lastT = 0, acc = 0, sx = 0, sy = 0, swiped = false, svt = 0, cur = startRatio || 0, rz = 0;
   const el = document.createElement('div'); el.id = 'reader'; document.body.appendChild(el);
   let rb = null, pgs = null; const ch = () => w.chapters[idx], paged = () => P.mode === 'swipe' || P.mode === 'tap';
   const ratio = () => { if (!rb) return cur; if (paged()) return pages > 1 ? page / (pages - 1) : 0; const m = rb.scrollHeight - rb.clientHeight; return m > 0 ? rb.scrollTop / m : 0; };
   const progress = () => { cur = ratio(); const i = $('#rbi', el), p = $('#rpc', el); if (i) i.style.width = Math.round((paged() ? (page + 1) / pages : cur) * 100) + '%'; if (p) p.textContent = paged() ? (page + 1) + ' / ' + pages : Math.round(cur * 100) + '%'; };
-  const save = () => { clearTimeout(svt); svt = setTimeout(() => kset('resume', { w: w.id, c: ch().id, r: cur, at: now(), rd: 1 }), 300); };
+  const save = () => { clearTimeout(svt); svt = setTimeout(() => { kset('resume', { w: w.id, c: ch().id, r: cur, at: now(), rd: 1 }); kset('prog_' + w.id, { c: ch().id, r: cur, at: now() }); }, 300); };
   const stopAuto = () => { playing = false; cancelAnimationFrame(raf); const b = $('#rp', el); if (b) b.textContent = '▶'; };
   const startAuto = () => { if (P.mode !== 'auto') return; playing = true; acc = 0; lastT = 0; const b = $('#rp', el); if (b) b.textContent = '⏸'; raf = requestAnimationFrame(tick); };
   const toggleAuto = () => { if (playing) { stopAuto(); el.classList.remove('nobars'); } else { startAuto(); el.classList.add('nobars'); } };
@@ -823,7 +1049,7 @@ function openReader(w, startIdx, startRatio) {
     requestAnimationFrame(() => { place(r); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (rb && el.isConnected) place(cur); }); });
   }
   const onResize = () => { clearTimeout(rz); rz = setTimeout(() => { if (el.isConnected) render(cur); }, 200); };
-  function close() { stopAuto(); stopSpeak(); window.removeEventListener('resize', onResize); clearTimeout(svt); kset('resume', { w: w.id, c: ch().id, r: cur, at: now(), rd: 1 }); el.remove(); if (S.cur) vChapter(w.id, ch().id); else if (S.tab === 'stories' && !S.stack.length) vStories(); }
+  function close() { stopAuto(); stopSpeak(); window.removeEventListener('resize', onResize); clearTimeout(svt); const saved = Promise.all([kset('resume', { w: w.id, c: ch().id, r: cur, at: now(), rd: 1 }), kset('prog_' + w.id, { c: ch().id, r: cur, at: now() })]).catch(() => { }), cid = ch().id; el.remove(); S.rdOpen = null; S.rcur = null; saved.then(() => { if (S.cur) vChapter(w.id, cid); else if (S.tab === 'library') { if (S.stack.length) { const f = S.stack[S.stack.length - 1]; f(); } else vLibrary(); } else if (S.tab === 'stories' && !S.stack.length) vStories(); }); }
   window.addEventListener('resize', onResize); render(startRatio || 0);
   return { close };
 }
@@ -1151,7 +1377,7 @@ function coverSheet(w) {
 /* ---------- backup and restore */
 async function makeBackup() {
   const kv = {}; for (const k of ['styles', 'goal', 'log', 'prefs', 'human', 'size', 'rate', 'theme', 'autoscan', 'palette', 'pet']) { const v = await kget(k, undefined); if (v !== undefined) kv[k] = v; }
-  return { kind: 'pocket-backup', v: 1, at: now(), works: await all('works'), assets: await all('assets'), universes: await all('universes'), inbox: await all('inbox'), kv };
+  return { kind: 'pocket-backup', v: 1, at: now(), works: (await all('works')).filter(w => !w.lib), assets: await all('assets'), universes: await all('universes'), inbox: await all('inbox'), kv };
 }
 async function restoreBackup(o) {
   await backupLocal('before-restore-file'); let n = 0;
@@ -1249,7 +1475,7 @@ function providerHint(e) {
 }
 
 /* ---------- update check */
-const APP_VERSION = '1.9.7';
+const APP_VERSION = '1.9.8';
 const vnum = v => String(v).split('.').map(n => parseInt(n, 10) || 0), newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function reloadFresh() { try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { } try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { } location.reload(); }
 function updateSheet() {
@@ -1456,12 +1682,27 @@ function intro() {
   modal(`<h2>Welcome to Pocket</h2><p>Read your stories (even aloud), jot ideas, build characters with photos, and write on the go. It all works with no internet.</p><p>To move work between this phone and your laptop, use <b>Sync</b>: one encrypted file, one passphrase, nothing uploaded anywhere.</p><div class="note">The AI writer lives on your laptop. From here you can queue a request and it runs at the next sync.</div><button class="btn primary" data-a="x">Let’s go</button>`,
     (s, close) => { s.onclick = e => { if (e.target.dataset.a) { close(); kset('intro', true); } }; });
 }
+
+/* ---------- swipe back from the edge stays inside the app (never leaves to the website you came from) */
+function appBack() {
+  const m = $('#modal');
+  if (S.rdOpen && $('#reader')) return S.rdOpen();
+  if (m && !m.hidden && S.mclose) return S.mclose();
+  if (NAV.mode === 'bubble' && NAV.open) { NAV.open = false; navApply(); return; }
+  if (S.stack.length) return pop();
+  if (S.tab !== 'stories') return show('stories');
+}
+function guardHistory() {
+  try { history.replaceState({ pk: 0 }, ''); history.pushState({ pk: 1 }, ''); } catch (e) { return; }
+  window.addEventListener('popstate', () => { try { history.pushState({ pk: 1 }, ''); } catch (e) { } appBack(); });
+}
+
 async function start() {
   try { await openDB(); } catch (e) { S.mem = true; }
   S.size = await kget('size', 18); S.rate = await kget('rate', 1); applyTheme(await kget('theme', 'auto')); await loadPalette(); loadPet(); await loadPrefs();
   { let rt = 0; $('#view').addEventListener('scroll', () => { if (!S.cur) return; clearTimeout(rt); rt = setTimeout(() => { const v = $('#view'), m = v.scrollHeight - v.clientHeight; if (S.cur) kset('resume', { w: S.cur.w, c: S.cur.c, r: m > 0 ? v.scrollTop / m : 0, at: now(), rd: 0 }); }, 400); }); }
-  $$('#tabs button').forEach(b => b.onclick = () => show(b.dataset.tab)); $('#back').onclick = pop;
-  show('stories');
+  $$('#tabs button[data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab)); $('#back').onclick = pop; await navInit();
+  guardHistory(); show('stories');
   if (S.mem) toast('Private mode: nothing will be saved after you close this page.', true);
   else if (!await kget('intro', false)) intro();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
