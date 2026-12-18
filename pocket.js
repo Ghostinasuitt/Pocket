@@ -286,19 +286,37 @@ const fmtMB = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.rou
 async function progOf(w) { return await kget('prog_' + w.id, null); }
 const pctOf = (w, p) => { if (!p) return 0; const i = Math.max(0, w.chapters.findIndex(c => c.id === p.c)), n = w.chapters.length || 1; return Math.min(100, Math.round(((i + (p.r || 0)) / n) * 100)); };
 const shelfOf = (w, p) => w.shelf || (p ? 'reading' : 'toread');
+const SORTS = [['recent', 'Recently read'], ['title', 'Title (A–Z)'], ['author', 'Author (A–Z)'], ['progress', 'Progress'], ['added', 'Date added'], ['length', 'Length']];
+const bkWords = w => (w.chapters || []).reduce((n, c) => n + (c.words != null ? c.words : 0), 0);
+function sortBooks(list, pr, key, dir) {
+  const v = { recent: w => (pr[w.id] || {}).at || w.updated || 0, title: w => (w.title || '').toLowerCase(), author: w => (w.author || '~').toLowerCase(), progress: w => pctOf(w, pr[w.id]), added: w => w.created || w.updated || 0, length: bkWords }[key] || (() => 0);
+  const txt = key === 'title' || key === 'author';
+  return list.slice().sort((a, b) => { const x = v(a), y = v(b); const c = txt ? (x < y ? -1 : x > y ? 1 : 0) : (y - x); return (txt ? 1 : 1) * c * (dir || 1); });
+}
+const bkTile = (w, p) => { const pc = pctOf(w, p); return `<div class="bk tap" data-bk="${w.id}"><div class="bkc${covCls(w)}" style="${covBg(w)}">${w.cover && w.cover.img ? '' : '<span>' + esc(w.title) + '</span>'}${w.lib ? `<em>${esc(w.format || '')}</em>` : ''}${p ? `<i style="width:${pc}%"></i>` : ''}</div><div class="t">${esc(w.title)}</div><div class="m">${w.lib ? esc(w.author || 'Imported') : 'My story'}${p ? ' · ' + pc + '%' : ''}</div></div>`; };
 async function vLibrary() {
   setBar('Library'); const ws = (await all('works')).filter(w => w.lib || (w.chapters || []).some(c => (c.text || '').trim())); const pr = {}; for (const w of ws) pr[w.id] = await progOf(w);
-  const f = S.lfilter || 'all', list = ws.filter(w => f === 'all' || (f === 'mine' ? !w.lib : f === 'imp' ? w.lib : shelfOf(w, pr[w.id]) === f)).sort((a, b) => ((pr[b.id] || {}).at || b.updated || 0) - ((pr[a.id] || {}).at || a.updated || 0));
-  let h = `<div class="chips">${[['all', 'All'], ['reading', 'Reading'], ['toread', 'To read'], ['done', 'Finished'], ['mine', 'My stories'], ['imp', 'Imported']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-lf="${k}">${l}</button>`).join('')}</div>`;
-  const rec = ws.filter(w => pr[w.id] && !(w.shelf === 'done')).sort((a, b) => pr[b.id].at - pr[a.id].at)[0];
+  const sv = await kget('libsort', { k: 'recent', d: 1 }); const sec = S.lsec || 'all', f = S.lfilter || 'all';
+  const inSec = ws.filter(w => sec === 'all' || (sec === 'imp' ? w.lib : !w.lib)), list = sortBooks(inSec.filter(w => f === 'all' || shelfOf(w, pr[w.id]) === f), pr, sv.k, sv.d);
+  const imp = list.filter(w => w.lib), mine = list.filter(w => !w.lib), nI = ws.filter(w => w.lib).length, nM = ws.length - nI;
+  let h = `<div class="seg">${[['all', 'All', ws.length], ['imp', 'Imported', nI], ['mine', 'Written', nM]].map(([k, l, n]) => `<button class="${sec === k ? 'on' : ''}" data-ls="${k}">${l}<small>${n}</small></button>`).join('')}</div>`;
+  h += `<div class="chips">${[['all', 'Any status'], ['reading', 'Reading'], ['toread', 'To read'], ['done', 'Finished']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-lf="${k}">${l}</button>`).join('')}</div>`;
+  const rec = inSec.filter(w => pr[w.id] && !(w.shelf === 'done')).sort((a, b) => pr[b.id].at - pr[a.id].at)[0];
   if (rec && f === 'all') h += `<div class="cont tap" data-bk="${rec.id}" data-go="1"><div class="rcov${covCls(rec)}" style="${covBg(rec)}">${covLetter(rec)}</div><div class="meta"><div class="k">Continue reading</div><div class="t">${esc(rec.title)}</div><div class="m">${pctOf(rec, pr[rec.id])}% · ${ago(pr[rec.id].at)} ago</div></div>${CHEV}</div>`;
-  h += `<div class="banner tap" id="libimp"><div><b>Add a book</b><span>EPUB, TXT, HTML, DOCX, MOBI or PDF from your Files</span></div><i>📥</i></div><input type="file" id="libf" multiple hidden accept=".epub,.txt,.md,.html,.htm,.xhtml,.docx,.mobi,.azw3,.azw,.prc,.pdf">`;
+  h += `<div class="ltool"><span class="mut">${list.length} book${list.length === 1 ? '' : 's'}</span><span class="sp"></span><button class="btn sm" id="libsort">⇅ ${esc((SORTS.find(x => x[0] === sv.k) || SORTS[0])[1])}${sv.d < 0 ? ' ↑' : ''}</button><button class="btn sm primary" id="libimp">＋ Add book</button></div><input type="file" id="libf" multiple hidden accept=".epub,.txt,.md,.html,.htm,.xhtml,.docx,.mobi,.azw3,.azw,.prc,.pdf">`;
   if (!ws.length) h += `<div class="empty2"><div class="glyph">${BOOK}</div><h3>Your library</h3><p>Books you write in Pocket and books you add from your Files all live here, ready to read with your fonts, voices, bookmarks and highlights. Books stay on this phone.</p></div>`;
   else if (!list.length) h += '<p class="mut" style="text-align:center;margin:30px 0">Nothing on this shelf yet.</p>';
-  else h += `<div class="shelf">${list.map(w => { const p = pr[w.id], pc = pctOf(w, p); return `<div class="bk tap" data-bk="${w.id}"><div class="bkc${covCls(w)}" style="${covBg(w)}">${w.cover && w.cover.img ? '' : '<span>' + esc(w.title) + '</span>'}${w.lib ? `<em>${esc(w.format || '')}</em>` : ''}${p ? `<i style="width:${pc}%"></i>` : ''}</div><div class="t">${esc(w.title)}</div><div class="m">${w.lib ? esc(w.author || 'Imported') : 'My story'}${p ? ' · ' + pc + '%' : ''}</div></div>`; }).join('')}</div>`;
+  else if (sec === 'all' && imp.length && mine.length) h += `<div class="h2 shh">Imported books <small>${imp.length}</small></div><div class="shelf">${imp.map(w => bkTile(w, pr[w.id])).join('')}</div><div class="h2 shh">Written in Pocket <small>${mine.length}</small></div><div class="shelf">${mine.map(w => bkTile(w, pr[w.id])).join('')}</div>`;
+  else h += `<div class="shelf">${list.map(w => bkTile(w, pr[w.id])).join('')}</div>`;
   h += '<div class="mut" id="libst" style="text-align:center;margin:18px 0 0;font-size:13px"></div>';
   $('#view').innerHTML = h;
   $$('[data-lf]').forEach(b => b.onclick = () => { S.lfilter = b.dataset.lf; vLibrary(); });
+  $$('[data-ls]').forEach(b => b.onclick = () => { S.lsec = b.dataset.ls; vLibrary(); });
+  $('#libsort').onclick = () => modal(`<h3>Sort books</h3>${SORTS.map(([k, l]) => `<button class="opt ${sv.k === k ? 'on' : ''}" data-sk="${k}">${l}${sv.k === k ? ' ✓' : ''}</button>`).join('')}<div class="row sp" style="margin-top:12px"><button class="btn" data-a="x">Close</button><button class="btn" id="sdir">${sv.d < 0 ? 'Reverse order: on' : 'Reverse order: off'}</button></div>`, (sh, close) => {
+    sh.querySelector('[data-a=x]').onclick = close;
+    sh.querySelectorAll('[data-sk]').forEach(b => b.onclick = async () => { await kset('libsort', { k: b.dataset.sk, d: sv.d }); close(); vLibrary(); });
+    sh.querySelector('#sdir').onclick = async () => { await kset('libsort', { k: sv.k, d: -sv.d }); close(); vLibrary(); };
+  });
   $$('[data-bk]').forEach(b => b.onclick = () => { if (b.dataset.go) return openBook(b.dataset.bk, true); nav(() => vBook(b.dataset.bk)); });
   $('#libimp').onclick = () => $('#libf').click();
   $('#libf').onchange = async e => { const fs = [...e.target.files]; if (!fs.length) return; let ok = 0; for (const f of fs) { try { toast('Reading ' + f.name + '…'); const b = await importBook(f); await saveImported(b, f); ok++; } catch (er) { toast((er && er.message) || 'Could not open ' + f.name, true); await new Promise(r => setTimeout(r, 1800)); } } if (ok) toast(ok + (ok > 1 ? ' books' : ' book') + ' added'); vLibrary(); };
@@ -818,7 +836,7 @@ function renderResult(r) {
 /* ---------- settings */
 async function vSettings() {
   setBar('More'); const wk = (await all('works')).filter(w => !w.lib); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {});
-  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.9</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.10</span><button class="btn light sm" id="gosync">Sync</button></div></div>
     <div class="sec">Writing</div>
     <div class="mrow tap" id="lab"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2"/><path d="M9 8h6M9 12h4"/></svg><span>Style Lab</span>${CHEV}</div>
     <div class="mrow tap" id="gl"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12h.01"/></svg><span>Writing goal</span>${CHEV}</div>
@@ -835,7 +853,7 @@ async function vSettings() {
     <div class="card"><h3>Install on your home screen</h3><p class="mut">iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome menu → <b>Install app</b>. After that it opens like a normal app, with no internet needed.</p><button class="btn" id="pst">Ask the phone to keep my data safe</button><div class="mut" id="pstn"></div></div>
     <div class="card"><h3>Safety copies</h3><p class="mut">A copy is made automatically before each sync (last 3 are kept).</p>${bs.map(b => `<div class="row sp"><span class="mut">${new Date(b.at * 1000).toLocaleString()} · ${esc(b.reason)}</span><button class="btn sm" data-rs="${b.id}">Restore</button></div>`).join('') || '<span class="mut">None yet.</span>'}<button class="btn" id="bk" style="margin-top:8px">Make a copy now</button></div>
     <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><div class="row" style="margin-top:8px"><button class="btn" id="cs">Save</button><button class="btn" id="ctest">🩺 Test my AI providers</button></div></div>
-    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.9. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
+    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.10. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
   $('#nvm').onchange = async e => { NAV.mode = e.target.value; NAV.open = false; await kset('navmode', NAV.mode); navApply(); }; $('#pal').onclick = paletteSheet; $('#pets').onclick = petSheet; $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#srch').onclick = searchSheet; $('#bku').onclick = backupSheet;
   $('#gosync').onclick = () => show('sync');
   $('#th').onchange = async e => { await kset('theme', e.target.value); applyTheme(e.target.value); }; $('#rt').onchange = e => { S.rate = parseFloat(e.target.value); kset('rate', S.rate); };
@@ -1475,7 +1493,7 @@ function providerHint(e) {
 }
 
 /* ---------- update check */
-const APP_VERSION = '1.9.9';
+const APP_VERSION = '1.9.10';
 const vnum = v => String(v).split('.').map(n => parseInt(n, 10) || 0), newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function reloadFresh() { try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { } try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { } location.reload(); }
 function updateSheet() {

@@ -1,1 +1,1 @@
-{"version": "1.9.9", "notes": "Smoother, faster pets (60 fps motion) and an animated menu bubble that opens and collapses."}
+{"version": "1.9.10", "notes": "Library tiles fixed (no sideways panning, six per screen), sort, Imported vs Written, collapse now mirrors the expand."}
