@@ -122,10 +122,10 @@ function dictate(target, btn) {
 }
 
 
-/* ---------- 1.9.8: menu bubble (collapse the tab bar into one round button you can drag along the bottom) */
+/* ---------- 1.9.9: menu bubble (collapse the tab bar into one round button you can drag along the bottom) */
 const NAV = { mode: 'bar', open: false, x: 1 };
 const IC_DOWN = '<svg class="ic" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>', IC_PIN = '<svg class="ic" viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/></svg>';
-function navPlace() { const b = $('#bub'); if (!b) return; const m = 14, w = 54; b.style.left = Math.round(m + NAV.x * Math.max(0, window.innerWidth - w - 2 * m)) + 'px'; }
+function navPlace() { const b = $('#bub'); if (!b) return; const m = 14, w = 54; const L = Math.round(m + NAV.x * Math.max(0, window.innerWidth - w - 2 * m)); b.style.left = L + 'px'; document.documentElement.style.setProperty('--ox', (L + w / 2 - 14) + 'px'); }
 function navIcon() { const on = $('#tabs button.on') || $('#tabs button[data-tab="settings"]'); const sv = on && on.querySelector('svg'); $('#bub').innerHTML = sv ? sv.outerHTML : ''; }
 function navApply() {
   document.body.classList.toggle('navb', NAV.mode === 'bubble'); document.body.classList.toggle('navopen', NAV.mode === 'bubble' && NAV.open);
@@ -146,7 +146,7 @@ async function navInit() {
 }
 
 
-/* ---------- 1.9.8: Library (read your own books and books you import) */
+/* ---------- 1.9.9: Library (read your own books and books you import) */
 const decodeText = u8 => { let t = new TextDecoder('utf-8').decode(u8); if ((t.match(/\uFFFD/g) || []).length > 8) t = new TextDecoder('windows-1252').decode(u8); return t.replace(/^\uFEFF/, ''); };
 function htmlDoc(html) {
   const d = new DOMParser().parseFromString(html, 'text/html'); d.querySelectorAll('script,style,nav,svg,head,noscript').forEach(n => n.remove());
@@ -818,7 +818,7 @@ function renderResult(r) {
 /* ---------- settings */
 async function vSettings() {
   setBar('More'); const wk = (await all('works')).filter(w => !w.lib); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {});
-  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.8</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.9</span><button class="btn light sm" id="gosync">Sync</button></div></div>
     <div class="sec">Writing</div>
     <div class="mrow tap" id="lab"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2"/><path d="M9 8h6M9 12h4"/></svg><span>Style Lab</span>${CHEV}</div>
     <div class="mrow tap" id="gl"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12h.01"/></svg><span>Writing goal</span>${CHEV}</div>
@@ -835,7 +835,7 @@ async function vSettings() {
     <div class="card"><h3>Install on your home screen</h3><p class="mut">iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome menu → <b>Install app</b>. After that it opens like a normal app, with no internet needed.</p><button class="btn" id="pst">Ask the phone to keep my data safe</button><div class="mut" id="pstn"></div></div>
     <div class="card"><h3>Safety copies</h3><p class="mut">A copy is made automatically before each sync (last 3 are kept).</p>${bs.map(b => `<div class="row sp"><span class="mut">${new Date(b.at * 1000).toLocaleString()} · ${esc(b.reason)}</span><button class="btn sm" data-rs="${b.id}">Restore</button></div>`).join('') || '<span class="mut">None yet.</span>'}<button class="btn" id="bk" style="margin-top:8px">Make a copy now</button></div>
     <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><div class="row" style="margin-top:8px"><button class="btn" id="cs">Save</button><button class="btn" id="ctest">🩺 Test my AI providers</button></div></div>
-    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.8. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
+    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.9. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
   $('#nvm').onchange = async e => { NAV.mode = e.target.value; NAV.open = false; await kset('navmode', NAV.mode); navApply(); }; $('#pal').onclick = paletteSheet; $('#pets').onclick = petSheet; $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#srch').onclick = searchSheet; $('#bku').onclick = backupSheet;
   $('#gosync').onclick = () => show('sync');
   $('#th').onchange = async e => { await kset('theme', e.target.value); applyTheme(e.target.value); }; $('#rt').onchange = e => { S.rate = parseFloat(e.target.value); kset('rate', S.rate); };
@@ -1475,7 +1475,7 @@ function providerHint(e) {
 }
 
 /* ---------- update check */
-const APP_VERSION = '1.9.8';
+const APP_VERSION = '1.9.9';
 const vnum = v => String(v).split('.').map(n => parseInt(n, 10) || 0), newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function reloadFresh() { try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { } try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { } location.reload(); }
 function updateSheet() {

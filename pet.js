@@ -117,23 +117,23 @@
     const leg = (hx, hy, fx, fy, far, hind, rad) => { legs.push({ hx, hy, fx, fy, far, hind, r: rad || S.lr }); };
     const stand = (bx, by) => { };
     const tl = (b, a, c, w, ph) => { tail = tailPts(b, a, c, w, ph, 7, S.tail.len, S.tail.r0, S.tail.r1); };
-    const sw = t / 5, ph6 = f / 6;
+    const sw = t / 5, ph6 = f / 12;
     switch (pose) {
       case 'walk': case 'trot': {
         const sp2 = pose === 'trot' ? 1.2 : 1; const bob = Math.abs(Math.sin(ph6 * 2 * Math.PI)) * 1;
-        if (sp === 'bunny') { const p = (f % 6) / 6, h = Math.sin(Math.PI * p) * 4; rump[1] -= h * .6; chest[1] -= h; head[1] -= h * 1.1; const up = h > 1.2;
+        if (sp === 'bunny') { const p = (f % 12) / 12, h = Math.sin(Math.PI * p) * 4; rump[1] -= h * .6; chest[1] -= h; head[1] -= h * 1.1; const up = h > 1.2;
           leg(rump[0] + 1, 20.5, rump[0] + (up ? -6 : 3), up ? GND - h : GND, true, true); leg(rump[0] + 2, 20.5, rump[0] + (up ? -4 : 5), up ? GND - h : GND, false, true);
           leg(chest[0], 20.5, chest[0] + (up ? 5 : 2), up ? GND - h - 2 : GND, true, false); leg(chest[0] + 1, 20.5, chest[0] + (up ? 7 : 4), up ? GND - h - 3 : GND, false, false);
           tl([rump[0] - 7, rump[1] - 1], 0, 0, 0, 0); break; }
         rump[1] -= bob * .8; chest[1] -= bob * .8; head[1] -= bob * (.6 + .3 * Math.sin(ph6 * 6.28));
         const L = (hx, off, far, hind) => { const th = 2 * Math.PI * (ph6 + off); leg(hx, 20.5 - bob * .8, hx + 1 + 4.5 * sp2 * Math.cos(th), GND - Math.max(0, -Math.sin(th)) * 3.5, far, hind); };
         L(rump[0], .5, true, true); L(chest[0], 0, true, false); L(rump[0] + 1, 0, false, true); L(chest[0] + 1, .5, false, false);
-        tl([rump[0] - 5, rump[1] - 1.5], .45, .5, 1.1, sw * 2); earTw = (f % 6 === 2) ? 1 : 0; break; }
+        tl([rump[0] - 5, rump[1] - 1.5], .45, .5, 1.1, sw * 2); earTw = (f % 12 === 4) ? 1 : 0; break; }
       case 'run': {
-        const T = [[10, 5, -10, 4, -3], [5, 2, -4, 2, -1.5], [-3, 0, 6, 0, 1], [3, 2, -1, 1, -1.5]][f % 4], yy = T[4];
+        const T = [[10, 5, -10, 4, -3], [5, 2, -4, 2, -1.5], [-3, 0, 6, 0, 1], [3, 2, -1, 1, -1.5]], fq = (f % 8) / 2, i0 = Math.floor(fq) % 4, fr = fq - Math.floor(fq), A0 = T[i0], A1 = T[(i0 + 1) % 4], T0 = A0.map((v, k) => v + (A1[k] - v) * fr), yy = T0[4];
         rump[1] += yy; chest[1] += yy; head[0] += 2; head[1] += yy - .5; rump[0] -= 1;
-        leg(chest[0], 20 + yy, chest[0] + T[0] - 1, GND - T[1], true, false); leg(rump[0], 20 + yy, rump[0] + T[2] + 1, GND - T[3], true, true);
-        leg(chest[0] + 1, 20 + yy, chest[0] + T[0] + 2, GND - T[1], false, false); leg(rump[0] + 1, 20 + yy, rump[0] + T[2] + 3, GND - T[3], false, true);
+        leg(chest[0], 20 + yy, chest[0] + T0[0] - 1, GND - T0[1], true, false); leg(rump[0], 20 + yy, rump[0] + T0[2] + 1, GND - T0[3], true, true);
+        leg(chest[0] + 1, 20 + yy, chest[0] + T0[0] + 2, GND - T0[1], false, false); leg(rump[0] + 1, 20 + yy, rump[0] + T0[2] + 3, GND - T0[3], false, true);
         if (sp === 'bunny') tl([rump[0] - 7, rump[1]], 0, 0, 0, 0); else tl([rump[0] - 5, rump[1] - 2], .15, .15, .8, sw * 3); earTw = 2; look = 'open'; break; }
       case 'stand': { const b = f % 2 ? .5 : 0; cr += b * .5; head[1] -= b * .4; leg(rump[0], 20.5, rump[0] + 1, GND, true, true); leg(chest[0], 20.5, chest[0] + 1, GND, true, false); leg(rump[0] + 1, 20.5, rump[0] + 2, GND, false, true); leg(chest[0] + 1, 20.5, chest[0] + 2, GND, false, false);
         tl([rump[0] - 5, rump[1] - 1.5], .6, .55, .9, sw); earTw = f % 7 === 3 ? 1 : 0; break; }
@@ -243,7 +243,7 @@
   const PW = 36, PH = 52, PG = 43, DYP = 6;
   function pskel(pose, f, t) {
     const o = { head: [18, 13.5], torso: [[18, 24], [18, 30]], sh: [[12.5, 24.5], [23.5, 24.5]], hands: [[11, 33], [25, 33]], legs: [[15.5, 31, 15.5, PG], [20.5, 31, 20.5, PG]], eyeDx: 0, look: 'open', sit: false, dy: 0, sway: 0, item: 1 };
-    const ph = f / 6, sn = Math.sin(ph * 6.2832), cs = Math.cos(ph * 6.2832);
+    const ph = f / 12, sn = Math.sin(ph * 6.2832), cs = Math.cos(ph * 6.2832);
     switch (pose) {
       case 'walk': { const b = Math.abs(sn); o.dy = -b * 1.2; o.head[1] += o.dy; o.torso[0][1] += o.dy; o.torso[1][1] += o.dy; o.sh.forEach(s => s[1] += o.dy);
         o.hands = [[12.5 - 2 * cs, 33 + o.dy], [23.5 + 2.6 * cs, 33 + o.dy]]; o.hands[1][0] = 24 + 2.6 * cs;
@@ -344,7 +344,7 @@
   /* ================= behaviour ================= */
   const ST = { on: true, mode: 'pet', species: 'cat', fur: 'ginger', name: 'Mochi', sz: 2, energy: 'normal', where: 'both', follow: 'chapter', withPet: true, season: true };
   const ENERGY = { calm: .55, normal: 1, playful: 1.7 };
-  let acts = [], started = false, tick = 0, lastTouch = 0, lastType = 0, look = null, lookKey = '', traits = {}, script = null, scriptAt = Date.now() + 15000;
+  let acts = [], started = false, tick = 0, tickF = 0, DPR_ = Math.max(1, window.devicePixelRatio || 1), REDUCED = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches), lastTouch = 0, lastType = 0, look = null, lookKey = '', traits = {}, script = null, scriptAt = Date.now() + 15000;
   const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)];
   const vw = () => window.innerWidth || 360, reduce = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const SZ = { 1: 52, 2: 70, 3: 96, 4: 128 };
@@ -358,7 +358,7 @@
     cv.addEventListener('pointerdown', ev => tap(a, ev)); cv.addEventListener('pointerup', () => { clearTimeout(a.hold); a.petting = false; }); cv.addEventListener('pointercancel', () => { clearTimeout(a.hold); a.petting = false; }); return a;
   }
   const W_ = a => (a.kind === 'cat' ? GW : PW) * scale(), H_ = a => (a.kind === 'cat' ? GH : PH) * scale();
-  function setSt(a, s, ms) { a.st = s; a.until = Date.now() + ms; a.f = 0; a.st0 = Date.now(); }
+  function setSt(a, s, ms) { a.st = s; a.until = Date.now() + ms; a.f = 0; a.fa = 0; a.st0 = Date.now(); }
   const isPet = a => a.kind === 'cat';
   function say(a, txt, ms) { a.bubble.textContent = txt; a.bubble.hidden = false; a.bubble.classList.remove('pop'); void a.bubble.offsetWidth; a.bubble.classList.add('pop'); clearTimeout(a.bubble._t); a.bubble._t = setTimeout(() => { a.bubble.hidden = true; }, ms || 1500); }
   function hearts(a, n) { for (let i = 0; i < (n || 3); i++) { const h = document.createElement('i'); h.className = 'pheart'; h.textContent = '♥'; h.style.left = (W_(a) * (.35 + i * .13)) + 'px'; h.style.animationDelay = i * 130 + 'ms'; a.el.appendChild(h); setTimeout(() => h.remove(), 1500); } }
@@ -454,20 +454,20 @@
     const f = a.f, t = tick;
     if (isPet(a)) {
       switch (a.st) {
-        case 'walk': case 'follow': return ['walk', f % 6]; case 'run': return ['run', f % 4]; case 'watch': return ['watch', Math.floor(t / 8) % 2]; case 'purr': return ['purr', Math.floor(t / 5)];
+        case 'walk': case 'follow': return ['walk', f % 12]; case 'run': return ['run', f % 8]; case 'watch': return ['watch', Math.floor(t / 8) % 2]; case 'purr': return ['purr', Math.floor(t / 5)];
         case 'groom': return ['groom', Math.floor(t / 3) % 4]; case 'wash': return ['wash', Math.floor(t / 3) % 4]; case 'yawn': return ['yawn', Math.min(3, Math.floor((Date.now() - a.st0) / 450))];
         case 'stretch': return ['stretch', Math.floor((Date.now() - a.st0) / 900) % 2]; case 'loaf': return ['loaf', Math.floor(t / 4)]; case 'sleep': return ['sleep', Math.floor(t / 12) % 2]; case 'roll': return ['roll', Math.floor(t / 4)];
         case 'crouch': return ['crouch', 0]; case 'jump': return ['jump', Math.min(2, Math.floor((Date.now() - a.st0) / 380))]; case 'scratch': return ['scratch', Math.floor(t / 2) % 2];
         default: return ['sit', (Math.floor(t / 7) % 2) + (t % 60 > 56 ? 40 : 0) * 0];
       }
     }
-    switch (a.st) { case 'walk': return ['walk', f % 6]; case 'run': return ['run', f % 6]; case 'sit': return ['sit', t]; case 'read': return ['read', t]; case 'pet': return ['pet', Math.floor(t / 3) % 4]; case 'wave': return ['wave', Math.floor(t / 3) % 2]; case 'sleep': return ['sleep', Math.floor(t / 12) % 2]; case 'cheer': return ['cheer', Math.floor(t / 3) % 2]; default: return ['idle', t]; }
+    switch (a.st) { case 'walk': return ['walk', f % 12]; case 'run': return ['run', f % 12]; case 'sit': return ['sit', t]; case 'read': return ['read', t]; case 'pet': return ['pet', Math.floor(t / 3) % 4]; case 'wave': return ['wave', Math.floor(t / 3) % 2]; case 'sleep': return ['sleep', Math.floor(t / 12) % 2]; case 'cheer': return ['cheer', Math.floor(t / 3) % 2]; default: return ['idle', t]; }
   }
   function drawAct(a) {
     const pp = posePick(a); let sig, res;
     const hat = ST.season && new Date().getMonth() === 11 && isPet(a);
-    if (isPet(a)) { sig = ['q', ST.species, ST.fur, pp[0], pp[1] % 60, hat, scale()].join('|'); if (a.cv._sig === sig) return; a.cv._sig = sig; res = quadGrid(ST.species, ST.fur, pp[0], pp[1], tick, { hat }); }
-    else { sig = ['p', JSON.stringify(look || {}), pp[0], pp[1] % 60, scale()].join('|'); if (a.cv._sig === sig) return; a.cv._sig = sig; res = personGrid(Object.assign({}, DEFLOOK, look || {}), pp[0], pp[1], tick); }
+    if (isPet(a)) { sig = ['q', ST.species, ST.fur, pp[0], pp[1] % 60, hat, scale()].join('|'); if (a.cv._sig === sig) return; a.cv._sig = sig; res = quadGrid(ST.species, ST.fur, pp[0], pp[1], tickF, { hat }); }
+    else { sig = ['p', JSON.stringify(look || {}), pp[0], pp[1] % 60, scale()].join('|'); if (a.cv._sig === sig) return; a.cv._sig = sig; res = personGrid(Object.assign({}, DEFLOOK, look || {}), pp[0], pp[1], tickF); }
     paint(a.cv, res.g, res.pal); a.cv.style.width = res.g.w * unit() + 'px'; a.cv.style.height = res.g.h * unit() + 'px';
   }
   function stepAct(a, show) {
@@ -475,17 +475,30 @@
     if (a.away && a.away <= now) { a.away = 0; a.leaving = false; a.x = a.fromLeft ? minX(a) - W_(a) - 10 : vw() + 10; a.tx = rnd(vw() * .3, vw() * .7); setSt(a, 'run', 9000); }
     if (a.away > now) return;
     if (now >= a.until || ((a.st === 'walk' || a.st === 'run') && a.tx === null) && !script) think(a);
-    const moving = a.st === 'walk' || a.st === 'run' || a.st === 'follow';
-    if (moving) {
-      let sp = (isPet(a) ? (a.st === 'run' ? 5.4 : 2.3) : (a.st === 'run' ? 4 : 1.7)) * e * scale() / 3; if (a.st === 'follow') sp = 2.6 * scale() / 3;
-      if (a.tx !== null) { const d = a.tx - a.x; a.dir = d >= 0 ? 1 : -1; if (Math.abs(d) <= sp) { a.x = a.tx; a.tx = null; if (a.leaving) { a.away = now + rnd(3000, 6000); a.fromLeft = a.x < 0; a.el.hidden = true; return; } if (!script) setSt(a, isPet(a) ? pick(['idle', 'idle', 'groom', 'loaf']) : pick(['idle', 'sit']), 3000); else a.st = 'idle'; } else a.x += sp * a.dir; }
-      if (tick % (a.st === 'run' ? 2 : 3) === 0) a.f++;
-    } else if (a.st === 'follow') { }
     if (!a.leaving && !(a.tx !== null && (a.tx < 0 || a.tx > vw()))) a.x = Math.max(minX(a), Math.min(maxX(a), a.x));
     if (a.st === 'purr' && tick % 8 === 0) hearts(a, 1);
-    const y = floorY(a); a.el.style.transform = 'translate3d(' + Math.round(a.x) + 'px,' + Math.round(y) + 'px,0)';
-    a.cv.style.transform = a.dir < 0 ? 'scaleX(-1)' : 'none'; a.zz.hidden = a.st !== 'sleep'; a.zz.style.left = (isPet(a) ? 22 : 16) * scale() + 'px'; a.zz.style.top = (isPet(a) ? 14 : 8) * scale() + 'px'; a.bubble.style.left = (W_(a) * .5) + 'px';
-    a.bubble.style.top = '0px'; drawAct(a);
+    a.ty = floorY(a); if (a.y === undefined) a.y = a.ty;
+    a.zz.hidden = a.st !== 'sleep'; a.zz.style.left = (isPet(a) ? 22 : 16) * scale() + 'px'; a.zz.style.top = (isPet(a) ? 14 : 8) * scale() + 'px'; a.bubble.style.left = (W_(a) * .5) + 'px';
+    a.bubble.style.top = '0px';
+  }
+  // per-frame motion: px/second scaled to sprite width, time-based frames, eased vertical glide
+  function moveAct(a, dt) {
+    if (a.el.hidden || a.away > Date.now() || a.y === undefined) return;
+    const e = ENERGY[ST.energy] || 1, now = Date.now(), W = W_(a);
+    const moving = a.st === 'walk' || a.st === 'run' || a.st === 'follow';
+    if (moving) {
+      let sp = (isPet(a) ? (a.st === 'run' ? 1.7 : 0.6) : (a.st === 'run' ? 1.15 : 0.4)) * W * e; if (a.st === 'follow') sp = 0.95 * W * e;
+      if (REDUCED) sp *= .5;
+      const step = sp * dt;
+      if (a.tx !== null) { const d = a.tx - a.x; a.dir = d >= 0 ? 1 : -1; if (Math.abs(d) <= step) { a.x = a.tx; a.tx = null; if (a.leaving) { a.away = now + rnd(3000, 6000); a.fromLeft = a.x < 0; a.el.hidden = true; return; } if (!script) setSt(a, isPet(a) ? pick(['idle', 'idle', 'groom', 'loaf']) : pick(['idle', 'sit']), 3000); else a.st = 'idle'; } else a.x += step * a.dir; }
+      const fps = a.st === 'run' ? 19 : 12.5; a.fa = (a.fa || 0) + dt * fps * (isPet(a) ? 1 : .9); a.f = Math.floor(a.fa);
+      if (!a.leaving && !(a.tx !== null && (a.tx < 0 || a.tx > vw()))) a.x = Math.max(minX(a), Math.min(maxX(a), a.x));
+    }
+    a.y += (a.ty - a.y) * Math.min(1, dt * 12); if (Math.abs(a.ty - a.y) < .3) a.y = a.ty;
+    const X = Math.round(a.x * DPR_) / DPR_, Y = Math.round(a.y * DPR_) / DPR_, tf = 'translate3d(' + X + 'px,' + Y + 'px,0)';
+    if (a._tf !== tf) { a._tf = tf; a.el.style.transform = tf; }
+    const sx = a.dir < 0 ? 'scaleX(-1)' : 'none'; if (a._sx !== sx) { a._sx = sx; a.cv.style.transform = sx; }
+    drawAct(a);
   }
   function step() {
     tick++; const show = wanted(); if (document.hidden) return;
@@ -505,7 +518,10 @@
     document.addEventListener('input', typed, true); document.addEventListener('keydown', typed, true);
     const touched = e => { if (!e.target.closest || !e.target.closest('.pact')) { lastTouch = Date.now(); acts.forEach(a => { if (a.st === 'sleep') setSt(a, 'stretch', 1800); }); } };
     document.addEventListener('touchstart', touched, { passive: true }); document.addEventListener('pointerdown', touched, { passive: true });
-    setInterval(() => { try { step(); } catch (e) { } }, 100); setInterval(loadLook, 4000);
+    let last = performance.now(), acc = 0;
+    const frame = (n) => { requestAnimationFrame(frame); const dt = Math.min(.05, Math.max(0, (n - last) / 1000)); last = n; if (document.hidden) return; acc += dt; tickF = n / 100;
+      try { if (acc >= .1) { acc = acc % .1; step(); } acts.forEach(a => moveAct(a, dt)); } catch (e) { } };
+    requestAnimationFrame(frame); setInterval(loadLook, 4000);
   }
   const PocketPet = {
     SPECIES, COATS, ST, provide: null, who: '',
@@ -514,6 +530,7 @@
     cfg() { return Object.assign({}, ST); },
     event(n) { if (!acts.length || !wanted()) return; if (n === 'goal') { acts.forEach(a => { if (!a.away) { setSt(a, isPet(a) ? 'jump' : 'cheer', 2600); hearts(a, 2); } }); } },
     preview(cv, o) { o = o || {}; let r; if (o.kind === 'person') r = personGrid(Object.assign({}, DEFLOOK, o.look || {}), o.pose || 'idle', 0, 0); else r = quadGrid(o.species || 'cat', o.fur || 'ginger', o.pose || 'sit', 0, 0, { hat: false }); paint(cv, r.g, r.pal); cv.style.width = r.g.w * (o.scale || 3) / K + 'px'; cv.style.height = r.g.h * (o.scale || 3) / K + 'px'; },
+    _walk: (run) => { const a = acts[0]; if (!a) return; setSt(a, run ? 'run' : 'walk', 6000); a.tx = a.x > vw() / 2 ? a.x - 220 : a.x + 220; },
     _script: n => startScript(n), _acts: () => acts.map(a => ({ k: a.kind, st: a.st, x: Math.round(a.x), away: a.away > Date.now(), hidden: a.el.hidden })), _quad: quadGrid, _person: personGrid, _paint: paint, DEFLOOK
   };
   window.PocketPet = PocketPet;
