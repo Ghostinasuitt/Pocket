@@ -234,6 +234,12 @@
     ell(g, hx + .2, hy + 2.8, 1.5, .85, () => 'b2');
     if (spc === 'cat' || spc === 'fox') poly(g, [[hx - 5.2, hy + .6], [hx - 7.8, hy + 2.3], [hx - 4.8, hy + 3.8]], (nx, ny) => lay(0, nx, ny));
     if (o && o.hat) { const hat = (px, py) => [hx + px, hy + py]; poly(g, [hat(-4.4, -4.2), hat(4, -4.8), hat(-2.2, -12.4)], (nx, ny) => 'R'); cap(g, hx - 5, hy - 4.7, hx + 4.6, hy - 5.1, 1.2, 1.2, () => 'W'); cap(g, hx - 2.4, hy - 12.8, hx - 2.4, hy - 12.8, 1.6, 1.6, () => 'W'); }
+    if (o && o.acc) {
+      if (o.acc === 'bow') { const bx = hx - 1.8, by = hy - 5.6; poly(g, [[bx - 3.6, by - 3], [bx - 3.6, by + 2.6], [bx, by]], () => 'B'); poly(g, [[bx + 3.6, by - 3], [bx + 3.6, by + 2.6], [bx, by]], () => 'B'); ell(g, bx, by, 1.1, 1.3, () => 'B2'); }
+      if (o.acc === 'crown') { const cy = hy - 5.2; cap(g, hx - 3.6, cy, hx + 3.4, cy - .2, 1.1, 1.1, () => 'G'); [-3.6, -.1, 3.4].forEach(px => poly(g, [[hx + px - 1.1, cy - .6], [hx + px + 1.1, cy - .6], [hx + px, cy - 4]], () => 'G')); dot(g, hx - .1, cy - 4.4, 'R'); dot(g, hx - 3.6, cy - .2, 'B'); dot(g, hx + 3.4, cy - .2, 'B'); }
+      if (o.acc === 'glasses') { const ring = (cx, cy, rx, ry) => { for (let a = 0; a < 24; a++) { const t2 = a / 24 * 6.2832; dot(g, cx + Math.cos(t2) * rx, cy + Math.sin(t2) * ry, 'F'); } }; ring(ex, ey, 2.3, 2.6); ring(ex + 3.9, ey + .1, 1.7, 2.3); cap(g, ex + 2.2, ey - .5, ex + 2.6, ey - .5, .3, .3, () => 'F'); cap(g, ex - 2.2, ey - .4, hx - 5.2, ey - .9, .3, .3, () => 'F'); }
+      if (o.acc === 'scarf') { cap(g, hx - 4.6, hy + 5, hx + 2.4, hy + 6.2, 1.7, 1.7, () => 'S'); cap(g, hx - 4.2, hy + 5.6, hx - 6.4, hy + 11, 1.3, 1, () => 'S2'); cap(g, hx - 2.8, hy + 6, hx - 4.4, hy + 11.6, 1.2, .9, () => 'S'); }
+    }
   }
   function whiskers(g, sk) {
     if (!sk.S.whisk) return; const x0 = (sk.head[0] + 5.3 + (sk.S.muzzle ? 2.2 : 0)) * K, y0 = (sk.head[1] + 2.3) * K;
@@ -319,7 +325,7 @@
   }
   /* ================= palettes and drawing to canvas ================= */
   function paletteQuad(coat) {
-    const p = { o: OUT, s: 'rgba(30,20,40,.2)', e: coat.eye, e2: mixh(coat.eye, '#ffffff', .4), E: '#241a28', P: '#120d16', h: '#ffffff', h2: 'rgba(255,255,255,.55)', n: '#e0708c', n2: '#ffc2d0', t: mixh(coat.L[0], OUT, .55), q: '#6b3a48', p: '#f08aa0', r: '#f4a4b6', k: 'rgba(255,255,255,.85)', b2: 'rgba(255,130,150,.55)', R: '#d8343c', W: '#ffffff' };
+    const p = { o: OUT, s: 'rgba(30,20,40,.2)', e: coat.eye, e2: mixh(coat.eye, '#ffffff', .4), E: '#241a28', P: '#120d16', h: '#ffffff', h2: 'rgba(255,255,255,.55)', n: '#e0708c', n2: '#ffc2d0', t: mixh(coat.L[0], OUT, .55), q: '#6b3a48', p: '#f08aa0', r: '#f4a4b6', k: 'rgba(255,255,255,.85)', b2: 'rgba(255,130,150,.55)', R: '#d8343c', W: '#ffffff', G: '#f2c230', G2: '#c8921a', B: '#ff6fa8', B2: '#d44a86', S: '#2fa39b', S2: '#1f7f79', F: '#2a2230' };
     for (let L = 0; L < 3; L++) { const t = tri(coat.L[L]); KEYS[L].forEach((k, i) => p[k] = t[i]); } return p;
   }
   function palettePerson(lk) {
@@ -439,6 +445,9 @@
   }
   const dead = a => a.away > Date.now();
   let _sb = null; const safeB = () => { if (_sb == null) { const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;bottom:0;width:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden'; document.body.appendChild(d); _sb = parseFloat(getComputedStyle(d).paddingBottom) || 0; d.remove(); } return _sb; };
+  const ACCS = [['bow', 1], ['scarf', 3], ['glasses', 6], ['crown', 12]]; let HOURS = 0;
+  const unlocked = () => ACCS.filter(a => HOURS >= a[1]).map(a => a[0]);
+  function accNow() { const u = unlocked(); if (ST.acc === 'none') return null; if (ST.acc === 'auto' || !ST.acc) return u.length ? u[u.length - 1] : null; return u.indexOf(ST.acc) >= 0 ? ST.acc : null; }
   function floorY(a) {
     const vv = window.visualViewport, h = vv ? vv.height : window.innerHeight, top = vv ? vv.offsetTop : 0;
     const tabs = document.getElementById('tabs'), tabsUp = tabs && tabs.getClientRects().length > 0 && getComputedStyle(tabs).visibility !== 'hidden';
@@ -447,7 +456,7 @@
     const gy = isPet(a) ? GND + 3 + DYQ : PG + 2 + DYP, H = isPet(a) ? GH : PH; return bottom - gy * scale() + (H - gy) * 0 - 0;
   }
   function wanted() {
-    if (!ST.on) return false; const rd = document.getElementById('reader'), ed = document.getElementById('ed'), rdv = document.querySelector('#view .read'); const reading = !!(rd || (rdv && !ed)), writing = !!ed;
+    if (!ST.on) return false; const md = document.getElementById('modal'); if ((md && !md.hidden) || document.body.classList.contains('navopen')) return false; const rd = document.getElementById('reader'), ed = document.getElementById('ed'), rdv = document.querySelector('#view .read'); const reading = !!(rd || (rdv && !ed)), writing = !!ed;
     if (ST.where === 'everywhere') return true; if (ST.where === 'reading') return reading; if (ST.where === 'writing') return writing; return reading || writing;
   }
   function posePick(a) {
@@ -465,8 +474,8 @@
   }
   function drawAct(a) {
     const pp = posePick(a); let sig, res;
-    const hat = ST.season && new Date().getMonth() === 11 && isPet(a);
-    if (isPet(a)) { sig = ['q', ST.species, ST.fur, pp[0], pp[1] % 60, hat, scale()].join('|'); if (a.cv._sig === sig) return; a.cv._sig = sig; res = quadGrid(ST.species, ST.fur, pp[0], pp[1], tickF, { hat }); }
+    const hat = ST.season && new Date().getMonth() === 11 && isPet(a), acc = isPet(a) ? accNow() : null;
+    if (isPet(a)) { sig = ['q', ST.species, ST.fur, pp[0], pp[1] % 60, hat, acc, scale()].join('|'); if (a.cv._sig === sig) return; a.cv._sig = sig; res = quadGrid(ST.species, ST.fur, pp[0], pp[1], tickF, { hat, acc }); }
     else { sig = ['p', JSON.stringify(look || {}), pp[0], pp[1] % 60, scale()].join('|'); if (a.cv._sig === sig) return; a.cv._sig = sig; res = personGrid(Object.assign({}, DEFLOOK, look || {}), pp[0], pp[1], tickF); }
     paint(a.cv, res.g, res.pal); a.cv.style.width = res.g.w * unit() + 'px'; a.cv.style.height = res.g.h * unit() + 'px';
   }
@@ -529,7 +538,8 @@
     apply(o) { Object.assign(ST, o || {}); if (!COATS[ST.species]) ST.species = 'cat'; if (!COATS[ST.species][ST.fur]) ST.fur = Object.keys(COATS[ST.species])[0]; acts.forEach(a => a.cv._sig = ''); lookKey = ''; if (ST.mode === 'pet') { PocketPet.who = ST.name; look = null; traits = {}; } else loadLook(); script = null; scriptAt = Date.now() + 8000; acts.forEach(a => setSt(a, 'idle', 1500)); },
     cfg() { return Object.assign({}, ST); },
     event(n) { if (!acts.length || !wanted()) return; if (n === 'goal') { acts.forEach(a => { if (!a.away) { setSt(a, isPet(a) ? 'jump' : 'cheer', 2600); hearts(a, 2); } }); } },
-    preview(cv, o) { o = o || {}; let r; if (o.kind === 'person') r = personGrid(Object.assign({}, DEFLOOK, o.look || {}), o.pose || 'idle', 0, 0); else r = quadGrid(o.species || 'cat', o.fur || 'ginger', o.pose || 'sit', 0, 0, { hat: false }); paint(cv, r.g, r.pal); cv.style.width = r.g.w * (o.scale || 3) / K + 'px'; cv.style.height = r.g.h * (o.scale || 3) / K + 'px'; },
+    preview(cv, o) { o = o || {}; let r; if (o.kind === 'person') r = personGrid(Object.assign({}, DEFLOOK, o.look || {}), o.pose || 'idle', 0, 0); else r = quadGrid(o.species || 'cat', o.fur || 'ginger', o.pose || 'sit', 0, 0, { hat: false, acc: o.acc || null }); paint(cv, r.g, r.pal); cv.style.width = r.g.w * (o.scale || 3) / K + 'px'; cv.style.height = r.g.h * (o.scale || 3) / K + 'px'; },
+    stats(h) { HOURS = +h || 0; }, unlocked, ACCS,
     _walk: (run) => { const a = acts[0]; if (!a) return; setSt(a, run ? 'run' : 'walk', 6000); a.tx = a.x > vw() / 2 ? a.x - 220 : a.x + 220; },
     _script: n => startScript(n), _acts: () => acts.map(a => ({ k: a.kind, st: a.st, x: Math.round(a.x), away: a.away > Date.now(), hidden: a.el.hidden })), _quad: quadGrid, _person: personGrid, _paint: paint, DEFLOOK
   };

@@ -9,7 +9,7 @@ const uid = () => Array.prototype.map.call(crypto.getRandomValues(new Uint8Array
 const words = t => (String(t || '').match(/\S+/g) || []).length;
 const clone = o => JSON.parse(JSON.stringify(o));
 const TYPES = window.ASSET_TYPES || [];
-const S = { tab: 'stories', stack: [], size: 18, rate: 1, speaking: false, last: 0, mem: false };
+const S = { tab: 'home', stack: [], size: 18, rate: 1, speaking: false, last: 0, mem: false };
 
 /* ---------- storage (IndexedDB) */
 const STORES = ['kv', 'works', 'assets', 'universes', 'inbox', 'jobs', 'results', 'backups'];
@@ -286,7 +286,7 @@ const fmtMB = n => n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.rou
 async function progOf(w) { return await kget('prog_' + w.id, null); }
 const pctOf = (w, p) => { if (!p) return 0; const i = Math.max(0, w.chapters.findIndex(c => c.id === p.c)), n = w.chapters.length || 1; return Math.min(100, Math.round(((i + (p.r || 0)) / n) * 100)); };
 const shelfOf = (w, p) => w.shelf || (p ? 'reading' : 'toread');
-const SORTS = [['recent', 'Recently read'], ['title', 'Title (A–Z)'], ['author', 'Author (A–Z)'], ['progress', 'Progress'], ['added', 'Date added'], ['length', 'Length']];
+const SORTS = [['recent', 'Recently read'], ['title', 'Title (A–Z)'], ['author', 'Author (A–Z)'], ['progress', 'Progress'], ['added', 'Date added'], ['length', 'Length']], SSHORT = { recent: 'Recent', title: 'Title', author: 'Author', progress: 'Progress', added: 'Added', length: 'Length' };
 const bkWords = w => (w.chapters || []).reduce((n, c) => n + (c.words != null ? c.words : 0), 0);
 function sortBooks(list, pr, key, dir) {
   const v = { recent: w => (pr[w.id] || {}).at || w.updated || 0, title: w => (w.title || '').toLowerCase(), author: w => (w.author || '~').toLowerCase(), progress: w => pctOf(w, pr[w.id]), added: w => w.created || w.updated || 0, length: bkWords }[key] || (() => 0);
@@ -296,14 +296,14 @@ function sortBooks(list, pr, key, dir) {
 const bkTile = (w, p) => { const pc = pctOf(w, p); return `<div class="bk tap" data-bk="${w.id}"><div class="bkc${covCls(w)}" style="${covBg(w)}">${w.cover && w.cover.img ? '' : '<span>' + esc(w.title) + '</span>'}${w.lib ? `<em>${esc(w.format || '')}</em>` : ''}${p ? `<i style="width:${pc}%"></i>` : ''}</div><div class="t">${esc(w.title)}</div><div class="m">${w.lib ? esc(w.author || 'Imported') : 'My story'}${p ? ' · ' + pc + '%' : ''}</div></div>`; };
 async function vLibrary() {
   setBar('Library'); const ws = (await all('works')).filter(w => w.lib || (w.chapters || []).some(c => (c.text || '').trim())); const pr = {}; for (const w of ws) pr[w.id] = await progOf(w);
-  const sv = await kget('libsort', { k: 'recent', d: 1 }); const sec = S.lsec || 'all', f = S.lfilter || 'all';
-  const inSec = ws.filter(w => sec === 'all' || (sec === 'imp' ? w.lib : !w.lib)), list = sortBooks(inSec.filter(w => f === 'all' || shelfOf(w, pr[w.id]) === f), pr, sv.k, sv.d);
+  const sv = await kget('libsort', { k: 'recent', d: 1 }); const sec = S.lsec || 'all', f = S.lfilter || 'all', C = await colsGet(), cl = C.list.find(c => c.id === S.lcol);
+  const inSec = ws.filter(w => (sec === 'all' || (sec === 'imp' ? w.lib : !w.lib)) && (!cl || (C.map[w.id] || []).indexOf(cl.id) >= 0)), list = sortBooks(inSec.filter(w => f === 'all' || shelfOf(w, pr[w.id]) === f), pr, sv.k, sv.d);
   const imp = list.filter(w => w.lib), mine = list.filter(w => !w.lib), nI = ws.filter(w => w.lib).length, nM = ws.length - nI;
   let h = `<div class="seg">${[['all', 'All', ws.length], ['imp', 'Imported', nI], ['mine', 'Written', nM]].map(([k, l, n]) => `<button class="${sec === k ? 'on' : ''}" data-ls="${k}">${l}<small>${n}</small></button>`).join('')}</div>`;
   h += `<div class="chips">${[['all', 'Any status'], ['reading', 'Reading'], ['toread', 'To read'], ['done', 'Finished']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-lf="${k}">${l}</button>`).join('')}</div>`;
   const rec = inSec.filter(w => pr[w.id] && !(w.shelf === 'done')).sort((a, b) => pr[b.id].at - pr[a.id].at)[0];
   if (rec && f === 'all') h += `<div class="cont tap" data-bk="${rec.id}" data-go="1"><div class="rcov${covCls(rec)}" style="${covBg(rec)}">${covLetter(rec)}</div><div class="meta"><div class="k">Continue reading</div><div class="t">${esc(rec.title)}</div><div class="m">${pctOf(rec, pr[rec.id])}% · ${ago(pr[rec.id].at)} ago</div></div>${CHEV}</div>`;
-  h += `<div class="ltool"><span class="mut">${list.length} book${list.length === 1 ? '' : 's'}</span><span class="sp"></span><button class="btn sm" id="libsort">⇅ ${esc((SORTS.find(x => x[0] === sv.k) || SORTS[0])[1])}${sv.d < 0 ? ' ↑' : ''}</button><button class="btn sm primary" id="libimp">＋ Add book</button></div><input type="file" id="libf" multiple hidden accept=".epub,.txt,.md,.html,.htm,.xhtml,.docx,.mobi,.azw3,.azw,.prc,.pdf">`;
+  h += `<div class="ltool"><span class="mut cnt">${list.length} book${list.length === 1 ? '' : 's'}</span><span class="sp"></span><button class="btn sm ${cl ? 'primary' : ''}" id="libshelf">📚 ${cl ? esc(cl.name.slice(0, 12)) : 'Shelves'}</button><button class="btn sm" id="libsort">⇅ ${SSHORT[sv.k] || 'Sort'}${sv.d < 0 ? ' ↑' : ''}</button><button class="btn sm primary" id="libimp">＋ Add</button></div><input type="file" id="libf" multiple hidden accept="${IMPORT_ACCEPT}">`;
   if (!ws.length) h += `<div class="empty2"><div class="glyph">${BOOK}</div><h3>Your library</h3><p>Books you write in Pocket and books you add from your Files all live here, ready to read with your fonts, voices, bookmarks and highlights. Books stay on this phone.</p></div>`;
   else if (!list.length) h += '<p class="mut" style="text-align:center;margin:30px 0">Nothing on this shelf yet.</p>';
   else if (sec === 'all' && imp.length && mine.length) h += `<div class="h2 shh">Imported books <small>${imp.length}</small></div><div class="shelf">${imp.map(w => bkTile(w, pr[w.id])).join('')}</div><div class="h2 shh">Written in Pocket <small>${mine.length}</small></div><div class="shelf">${mine.map(w => bkTile(w, pr[w.id])).join('')}</div>`;
@@ -317,9 +317,9 @@ async function vLibrary() {
     sh.querySelectorAll('[data-sk]').forEach(b => b.onclick = async () => { await kset('libsort', { k: b.dataset.sk, d: sv.d }); close(); vLibrary(); });
     sh.querySelector('#sdir').onclick = async () => { await kset('libsort', { k: sv.k, d: -sv.d }); close(); vLibrary(); };
   });
-  $$('[data-bk]').forEach(b => b.onclick = () => { if (b.dataset.go) return openBook(b.dataset.bk, true); nav(() => vBook(b.dataset.bk)); });
+  $$('[data-bk]').forEach(b => b.onclick = () => { if (S.gest && Date.now() - S.gest < 450) return; if (b.dataset.go) return openBook(b.dataset.bk, true); nav(() => vBook(b.dataset.bk)); }); wireTiles($('#view'), vLibrary);
   $('#libimp').onclick = () => $('#libf').click();
-  $('#libf').onchange = async e => { const fs = [...e.target.files]; if (!fs.length) return; let ok = 0; for (const f of fs) { try { toast('Reading ' + f.name + '…'); const b = await importBook(f); await saveImported(b, f); ok++; } catch (er) { toast((er && er.message) || 'Could not open ' + f.name, true); await new Promise(r => setTimeout(r, 1800)); } } if (ok) toast(ok + (ok > 1 ? ' books' : ' book') + ' added'); vLibrary(); };
+  $('#libf').onchange = e => importFiles(e.target.files, () => vLibrary()); $('#libshelf').onclick = shelvesSheet;
   if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => { const el = $('#libst'); if (el && e.quota) el.textContent = 'Library space used on this phone: ' + fmtMB(e.usage || 0) + ' of about ' + fmtMB(e.quota); }).catch(() => { });
 }
 async function openBook(id, resume, idx, ratio) {
@@ -335,13 +335,13 @@ async function vBook(id) {
     <div class="row" style="margin:12px 0"><button class="btn primary" id="bkr" style="flex:1">${w.pdfOnly ? 'Open original PDF' : p ? 'Continue reading' : 'Start reading'}</button></div>${stage}
     ${w.note ? `<p class="mut" style="margin:10px 0">${esc(w.note)}</p>` : ''}${w.pdf && !w.pdfOnly ? '<button class="btn" id="bkpdf" style="margin-top:8px;width:100%">Open original PDF</button>' : ''}
     <div class="chips" style="margin-top:14px">${[['toread', 'To read'], ['reading', 'Reading'], ['done', 'Finished']].map(([k, l]) => `<button class="chip ${sh === k ? 'on' : ''}" data-sh="${k}">${l}</button>`).join('')}</div>
-    <div class="row" style="flex-wrap:wrap;gap:8px;margin:10px 0"><button class="btn sm" id="bks">🔎 Search in book</button><button class="btn sm" id="bkb">🔖 Bookmarks</button>${w.lib ? '<button class="btn sm" id="bkl">✨ Learn its style</button><button class="btn sm" id="bkc">🧩 Find characters</button><button class="btn sm" id="bkt">✏️ Edit details</button><button class="btn sm danger" id="bkd">🗑 Remove</button>' : ''}</div>
+    <div class="row" style="flex-wrap:wrap;gap:8px;margin:10px 0"><button class="btn sm" id="bkshelf">📚 Shelves</button><button class="btn sm" id="bks">🔎 Search in book</button><button class="btn sm" id="bkb">🔖 Bookmarks</button>${w.lib ? '<button class="btn sm" id="bkl">✨ Learn its style</button><button class="btn sm" id="bkc">🧩 Find characters</button><button class="btn sm" id="bkt">✏️ Edit details</button><button class="btn sm danger" id="bkd">🗑 Remove</button>' : ''}</div>
     ${w.pdfOnly ? '' : `<div class="h2">Chapters</div>` + w.chapters.map((c, i) => `<div class="lrow tap" data-ch="${i}"><div class="meta"><div class="t">${esc(c.title)}</div><div class="m">${(c.words != null ? c.words : words(c.text || '')).toLocaleString()} words${p && p.c === c.id ? ' · you are here' : ''}</div></div>${CHEV}</div>`).join('')}`;
   $('#bkr').onclick = () => openBook(id, true);
   if ($('#bkw')) $('#bkw').onclick = () => { S.stack.pop(); nav(() => vWork(id)); }; if ($('#bkpdf')) $('#bkpdf').onclick = () => openPdf(w);
   $$('[data-sh]').forEach(b => b.onclick = async () => { w.shelf = b.dataset.sh; w.lib ? await putLib(w) : await saveWork(w, false); vBook(id); });
   $$('[data-ch]').forEach(b => b.onclick = () => openBook(id, false, +b.dataset.ch, 0));
-  $('#bks').onclick = () => bookSearchSheet(id); $('#bkb').onclick = () => bookmarksSheet(w);
+  $('#bkshelf').onclick = () => collSheet(id); $('#bks').onclick = () => bookSearchSheet(id); $('#bkb').onclick = () => bookmarksSheet(w);
   if ($('#bkl')) $('#bkl').onclick = async () => { const bw = await hydrate(await get('works', id)); let text = bw.chapters.map(c => c.text).join('\n'); if (text.length > 1300000) { const a = Math.floor(text.length * .05); text = text.slice(a, a + 1200000); } toast('Measuring the style…'); await new Promise(r => setTimeout(r, 40)); const pa = analyzeStyle(text); if (!pa) return toast('Too little text to learn from.', true); const st = await kget('styles', []); st.push({ id: uid(), name: w.title.slice(0, 60), book: w.title.slice(0, 80), words: pa.total, guide: styleGuide(pa), added: now() }); await kset('styles', st); toast('Style learned. Find it under Learned style in any story.'); };
   if ($('#bkc')) $('#bkc').onclick = () => scanBookSheet(id);
   if ($('#bkt')) $('#bkt').onclick = () => modal(`<h3>Edit details</h3><label>Title</label><input type="text" id="et1" value="${esc(w.title)}"><label>Author</label><input type="text" id="et2" value="${esc(w.author || '')}"><div class="row sp" style="margin-top:12px"><button class="btn" data-a="c">Cancel</button><button class="btn primary" data-a="s">Save</button></div>`, (sh, close) => { sh.querySelector('[data-a=c]').onclick = close; sh.querySelector('[data-a=s]').onclick = async () => { w.title = (sh.querySelector('#et1').value || w.title).slice(0, 200); w.author = sh.querySelector('#et2').value.slice(0, 120); await putLib(w); close(); vBook(id); }; });
@@ -364,11 +364,127 @@ async function scanBookSheet(id) {
   });
 }
 
+
+/* ---------- 1.10: reading stats, collections, home, tile gestures */
+const WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+async function logRead(sec, wordsRead, bookId) {
+  if (!(sec > 0)) return; const lg = await kget('rlog', {}), k = dayKey(), d = lg[k] || { s: 0, w: 0 }; d.s += Math.round(sec); d.w += Math.round(wordsRead || 0); lg[k] = d; await kset('rlog', lg);
+  if (bookId) { const bk = await kget('rbk', {}); bk[bookId] = (bk[bookId] || 0) + Math.round(sec); await kset('rbk', bk); }
+  petHours();
+}
+async function petHours() { try { const lg = await kget('rlog', {}); let t = 0; Object.keys(lg).forEach(k => { t += lg[k].s || 0; }); if (window.PocketPet && PocketPet.stats) PocketPet.stats(t / 3600); } catch (e) { } }
+function readStreaks(lg) {
+  const ok = k => ((lg[k] || {}).s || 0) >= 60; let cur = 0; const d = new Date(); if (!ok(dayKey(d))) d.setDate(d.getDate() - 1); while (ok(dayKey(d)) && cur < 3650) { cur++; d.setDate(d.getDate() - 1); }
+  const days = Object.keys(lg).filter(ok).sort(); let best = 0, run = 0, prev = null; days.forEach(k => { const t = new Date(k + 'T00:00:00').getTime(); run = prev !== null && Math.round((t - prev) / 86400000) === 1 ? run + 1 : 1; prev = t; best = Math.max(best, run); });
+  return { cur, best };
+}
+const hrs = s => s >= 3600 ? (s / 3600).toFixed(1) + ' h' : Math.max(0, Math.round(s / 60)) + ' min';
+async function readTotals(year) {
+  const lg = await kget('rlog', {}); let s = 0, w = 0, td = (lg[dayKey()] || {}).s || 0, wk = 0; const now0 = new Date();
+  Object.keys(lg).forEach(k => { if (year && k.slice(0, 4) !== String(year)) return; s += lg[k].s || 0; w += lg[k].w || 0; const dd = (now0 - new Date(k + 'T00:00:00')) / 86400000; if (dd >= 0 && dd < 7) wk += lg[k].s || 0; });
+  return { lg, s, w, td, wk, st: readStreaks(lg) };
+}
+async function vStats() {
+  setBar('Reading stats', true); const T = await readTotals(), ws = await all('works'), bk = await kget('rbk', {}), pr = {}; for (const w of ws) pr[w.id] = await progOf(w);
+  const done = ws.filter(w => shelfOf(w, pr[w.id]) === 'done'), days = []; for (let i = 13; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d); days.push([k, (T.lg[k] || {}).s || 0, d.getDay()]); }
+  const mx = Math.max(60, ...days.map(x => x[1])), top = Object.keys(bk).map(id => [ws.find(w => w.id === id), bk[id]]).filter(x => x[0]).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const PP = window.PocketPet, un = PP ? PP.unlocked() : [], nxt = PP ? PP.ACCS.find(a => un.indexOf(a[0]) < 0) : null, tot = Object.keys(T.lg).reduce((n, k) => n + (T.lg[k].s || 0), 0) / 3600;
+  $('#view').innerHTML = `<div class="stg"><div class="stt"><b>${hrs(T.td)}</b><span>Today</span></div><div class="stt"><b>${hrs(T.wk)}</b><span>This week</span></div><div class="stt"><b>${hrs(T.s)}</b><span>All time</span></div><div class="stt"><b>${T.w.toLocaleString()}</b><span>Words read</span></div><div class="stt"><b>${T.st.cur}</b><span>Day streak 🔥</span></div><div class="stt"><b>${done.length}</b><span>Books finished</span></div></div>
+    <div class="card"><h3>Last 14 days</h3><div class="bars">${days.map(d => `<div class="bar1" title="${d[0]}"><i style="height:${Math.round(d[1] / mx * 100)}%"></i><small>${'SMTWTFS'[d[2]]}</small></div>`).join('')}</div><p class="mut" style="margin:8px 0 0">Best streak: ${T.st.best} day${T.st.best === 1 ? '' : 's'}. A day counts after one minute of reading.</p></div>
+    ${top.length ? `<div class="card"><h3>Most read</h3>${top.map(([w, s]) => `<div class="row sp"><span>${esc(w.title)}</span><span class="mut">${hrs(s)}</span></div>`).join('')}</div>` : ''}
+    <div class="card"><h3>Companion rewards</h3><p class="mut" style="margin:0">${un.length ? 'Earned: ' + un.join(', ') + '.' : 'Nothing earned yet.'} ${nxt ? 'Next: ' + nxt[0] + ' at ' + nxt[1] + ' h of reading (you are at ' + tot.toFixed(1) + ' h).' : 'You have them all. Change it in More → Pixel companion.'}</p></div>
+    <button class="btn primary" id="wrp" style="width:100%">✨ Your year in books</button>`;
+  $('#wrp').onclick = wrappedSheet;
+}
+async function wrappedSheet() {
+  const y = new Date().getFullYear(), T = await readTotals(y), ws = await all('works'), bk = await kget('rbk', {}), pr = {}; for (const w of ws) pr[w.id] = await progOf(w);
+  const fin = ws.filter(w => shelfOf(w, pr[w.id]) === 'done' && ((pr[w.id] || {}).at || w.updated || 0) * 1000 >= new Date(y, 0, 1).getTime()).length, top = Object.keys(bk).map(id => [ws.find(w => w.id === id), bk[id]]).filter(x => x[0]).sort((a, b) => b[1] - a[1])[0];
+  const byDay = [0, 0, 0, 0, 0, 0, 0]; Object.keys(T.lg).forEach(k => { if (k.slice(0, 4) === String(y)) byDay[new Date(k + 'T00:00:00').getDay()] += T.lg[k].s || 0; }); const bi = byDay.indexOf(Math.max(...byDay));
+  const act = Object.keys(T.lg).filter(k => k.slice(0, 4) === String(y) && (T.lg[k].s || 0) >= 60).length, lvl = T.s > 100 * 3600 ? 'Library dragon' : T.s > 30 * 3600 ? 'Bookworm' : T.s > 5 * 3600 ? 'Page turner' : 'Just getting started';
+  modal(`<div class="wrap"><div class="wk">Your ${y} in books</div><div class="wbig">${hrs(T.s)}</div><div class="wk">spent reading</div><div class="wgrid"><div><b>${T.w.toLocaleString()}</b><span>words read</span></div><div><b>${fin}</b><span>books finished</span></div><div><b>${act}</b><span>reading days</span></div><div><b>${T.st.best}</b><span>best streak</span></div></div>${top ? `<p class="wl">Most read: <b>${esc(top[0].title)}</b></p>` : ''}${T.s ? `<p class="wl">Busiest day: <b>${WEEK[bi]}</b></p>` : ''}<div class="wlv">${lvl}</div></div><button class="btn" data-a="x" style="width:100%;margin-top:10px">Close</button>`, (sh, close) => { sh.querySelector('[data-a=x]').onclick = close; });
+}
+/* collections (custom shelves). Stored in kv 'cols' so books and sync are untouched. */
+const colsGet = async () => { const c = await kget('cols', null); return c && c.list ? c : { list: [], map: {} }; };
+async function collSheet(wid, after) {
+  const C = await colsGet(); const has = id => (C.map[wid] || []).indexOf(id) >= 0;
+  modal(`<h3>Shelves for this book</h3><p class="mut">Put it on as many shelves as you like.</p><div id="cl">${C.list.length ? C.list.map(c => `<label class="crow"><input type="checkbox" data-c="${c.id}" ${has(c.id) ? 'checked' : ''}><span>${esc(c.name)}</span></label>`).join('') : '<p class="mut">No shelves yet. Make your first one below.</p>'}</div><div class="row" style="margin-top:8px"><input type="text" id="cn" placeholder="New shelf name" maxlength="30" style="flex:1"><button class="btn sm" id="ca">Add</button></div><button class="btn primary" data-a="x" style="width:100%;margin-top:12px">Done</button>`, (sh, close) => {
+    const fin = () => { close(); if (after) after(); };
+    sh.querySelector('[data-a=x]').onclick = fin;
+    sh.querySelectorAll('[data-c]').forEach(b => b.onchange = async () => { const a = new Set(C.map[wid] || []); b.checked ? a.add(b.dataset.c) : a.delete(b.dataset.c); C.map[wid] = [...a]; await kset('cols', C); });
+    sh.querySelector('#ca').onclick = async () => { const n = sh.querySelector('#cn').value.trim(); if (!n) return; const id = uid(); C.list.push({ id, name: n }); C.map[wid] = (C.map[wid] || []).concat(id); await kset('cols', C); close(); collSheet(wid, after); };
+  });
+}
+async function shelvesSheet() {
+  const C = await colsGet(), ws = await all('works'); const cnt = id => ws.filter(w => (C.map[w.id] || []).indexOf(id) >= 0).length, cur = S.lcol || '';
+  modal(`<h3>Shelves</h3><button class="opt ${cur ? '' : 'on'}" data-sel="">All books${cur ? '' : ' ✓'}</button>${C.list.map(c => `<div class="row" style="gap:6px"><button class="opt ${cur === c.id ? 'on' : ''}" data-sel="${c.id}" style="flex:1">${esc(c.name)} <small class="mut">${cnt(c.id)}</small></button><button class="btn sm" data-ren="${c.id}">✎</button><button class="btn sm" data-del="${c.id}">🗑</button></div>`).join('')}<div class="row" style="margin-top:10px"><input type="text" id="cn" placeholder="New shelf name" maxlength="30" style="flex:1"><button class="btn sm" id="ca">Add</button></div><button class="btn" data-a="x" style="width:100%;margin-top:12px">Close</button>`, (sh, close) => {
+    sh.querySelector('[data-a=x]').onclick = close;
+    sh.querySelectorAll('[data-sel]').forEach(b => b.onclick = () => { S.lcol = b.dataset.sel; close(); vLibrary(); });
+    sh.querySelectorAll('[data-ren]').forEach(b => b.onclick = async () => { const c = C.list.find(x => x.id === b.dataset.ren), n = await ask('Rename shelf', 'Name', c.name); if (n) { c.name = n.slice(0, 30); await kset('cols', C); } shelvesSheet(); });
+    sh.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!await yes('Delete this shelf?', 'The books stay in your library.', 'Delete')) return shelvesSheet(); C.list = C.list.filter(x => x.id !== b.dataset.del); Object.keys(C.map).forEach(k => { C.map[k] = C.map[k].filter(x => x !== b.dataset.del); }); if (S.lcol === b.dataset.del) S.lcol = ''; await kset('cols', C); close(); vLibrary(); });
+    sh.querySelector('#ca').onclick = async () => { const n = sh.querySelector('#cn').value.trim(); if (!n) return; C.list.push({ id: uid(), name: n }); await kset('cols', C); shelvesSheet(); };
+  });
+}
+async function setShelf(id, v) { const w = await get('works', id); if (!w) return; w.shelf = v; w.lib ? await putLib(w) : await saveWork(w, false); }
+function quickSheet(id, again) {
+  get('works', id).then(async w => { if (!w) return; const p = await progOf(w), sh0 = shelfOf(w, p);
+    modal(`<h3>${esc(w.title)}</h3><button class="opt" data-q="read">${p ? '▶ Continue reading' : '▶ Start reading'}</button><button class="opt" data-q="${sh0 === 'done' ? 'toread' : 'done'}">${sh0 === 'done' ? '↺ Mark as not read' : '✓ Mark as read'}</button>${sh0 === 'reading' ? '' : '<button class="opt" data-q="reading">📖 Mark as reading</button>'}<button class="opt" data-q="shelf">📚 Shelves…</button><button class="opt" data-q="open">ℹ️ Details and chapters</button><button class="btn" data-a="x" style="width:100%;margin-top:8px">Close</button>`, (sh, close) => {
+      sh.querySelector('[data-a=x]').onclick = close;
+      sh.querySelectorAll('[data-q]').forEach(b => b.onclick = async () => { const q = b.dataset.q; close();
+        if (q === 'read') return openBook(id, true); if (q === 'open') return nav(() => vBook(id)); if (q === 'shelf') return collSheet(id, again);
+        await setShelf(id, q); toast(q === 'done' ? 'Marked as read ✓' : q === 'toread' ? 'Moved to To read' : 'Marked as reading'); if (again) again(); });
+    });
+  });
+}
+/* swipe a tile sideways to mark it read; press and hold for quick actions */
+function wireTiles(root, again) {
+  $$('.bk', root).forEach(b => {
+    let x0 = 0, y0 = 0, t0 = 0, hold = 0, sw = false, down = false, dx = 0;
+    const clr = () => { clearTimeout(hold); down = false; };
+    b.addEventListener('pointerdown', e => { x0 = e.clientX; y0 = e.clientY; sw = false; down = true; dx = 0; b.style.transition = 'none'; hold = setTimeout(() => { if (down && !sw) { down = false; S.gest = Date.now(); if (navigator.vibrate) try { navigator.vibrate(12); } catch (x) { } quickSheet(b.dataset.bk, again); } }, 520); });
+    b.addEventListener('pointermove', e => { if (!down) return; dx = e.clientX - x0; const dy = e.clientY - y0; if (!sw && Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { clr(); b.style.transform = ''; return; } if (Math.abs(dx) > 10) { sw = true; clearTimeout(hold); } if (sw) b.style.transform = 'translateX(' + Math.max(-110, Math.min(110, dx)) + 'px) rotate(' + dx / 40 + 'deg)'; });
+    const end = async e => { const was = sw, mv = dx; clr(); b.style.transition = 'transform .22s'; b.style.transform = ''; if (was) { S.gest = Date.now(); if (Math.abs(mv) > 70 && e.type === 'pointerup') { const p = await progOf(await get('works', b.dataset.bk)), cur = shelfOf(await get('works', b.dataset.bk), p); await setShelf(b.dataset.bk, cur === 'done' ? 'toread' : 'done'); toast(cur === 'done' ? 'Moved to To read' : 'Marked as read ✓'); if (again) again(); } } };
+    b.addEventListener('pointerup', end); b.addEventListener('pointercancel', end); b.addEventListener('contextmenu', e => e.preventDefault());
+  });
+}
+async function importFiles(fs, then) {
+  fs = [...fs]; if (!fs.length) return; let ok = 0;
+  for (const f of fs) { try { toast('Reading ' + f.name + '…'); const b = await importBook(f); await saveImported(b, f); ok++; } catch (er) { toast((er && er.message) || 'Could not open ' + f.name, true); await new Promise(r => setTimeout(r, 1800)); } }
+  if (ok) toast(ok + (ok > 1 ? ' books' : ' book') + ' added'); if (then) then(ok);
+}
+const IMPORT_ACCEPT = '.epub,.txt,.md,.html,.htm,.xhtml,.docx,.mobi,.azw3,.azw,.prc,.pdf';
+/* ---------- Home */
+async function vHome() {
+  setBar('Home'); const ws = (await all('works')).filter(w => w.lib || (w.chapters || []).some(c => (c.text || '').trim())), pr = {}; for (const w of ws) pr[w.id] = await progOf(w);
+  const T = await readTotals(), goal = await kget('goal', 300), lg = await kget('log', {}), today = lg[dayKey()] || 0, st = streakOf(lg, goal), pct = goal ? Math.min(100, Math.round(today / goal * 100)) : 0;
+  const rd = ws.filter(w => pr[w.id] && shelfOf(w, pr[w.id]) !== 'done').sort((a, b) => pr[b.id].at - pr[a.id].at)[0];
+  const every = (await all('works')).filter(w => !w.lib), wr = sortNew(every.filter(w => (w.chapters || []).length))[0];
+  let h = '';
+  h += `<div class="hgrid"><div class="hq tap" id="hgoal"><div class="ring" style="--p:${pct}"><b>${goal ? pct + '%' : '–'}</b></div><div><div class="hqt">${today.toLocaleString()}${goal ? ' / ' + goal.toLocaleString() : ''}</div><div class="hqm">words today${st ? ' · 🔥 ' + st : ''}</div></div></div><div class="hq tap" id="hstat"><div class="hqi">📖</div><div><div class="hqt">${hrs(T.td)}</div><div class="hqm">read today${T.st.cur ? ' · 🔥 ' + T.st.cur : ''}</div></div></div></div>`;
+  if (rd) h += `<div class="cont tap hbig" id="hread"><div class="rcov${covCls(rd)}" style="${covBg(rd)}">${covLetter(rd)}</div><div class="meta"><div class="k">Continue reading</div><div class="t">${esc(rd.title)}</div><div class="m">${pctOf(rd, pr[rd.id])}% · ${ago(pr[rd.id].at)} ago</div></div><span class="play">▶</span></div>`;
+  if (wr) h += `<div class="cont tap hbig" id="hwrite"><div class="rcov${covCls(wr)}" style="${covBg(wr)}">${covLetter(wr)}</div><div class="meta"><div class="k">Continue writing</div><div class="t">${esc(wr.title)}</div><div class="m">${esc(lastLine(wr))}</div></div><span class="play">✍️</span></div>`;
+  h += `<div class="qa"><button class="qb" id="qnew"><span>＋</span>New story</button><button class="qb" id="qadd"><span>📥</span>Add book</button><button class="qb" id="qsur"><span>🎲</span>Surprise me</button><button class="qb" id="qidea"><span>💡</span>Ideas</button></div><input type="file" id="hf" multiple hidden accept="${IMPORT_ACCEPT}">`;
+  const rec = ws.slice().sort((a, b) => ((pr[b.id] || {}).at || b.updated || 0) - ((pr[a.id] || {}).at || a.updated || 0)).slice(0, 3);
+  if (rec.length) h += `<div class="h2 shh">Your shelf <small tap id="hall" style="cursor:pointer;color:var(--acc)">See all</small></div><div class="shelf">${rec.map(w => bkTile(w, pr[w.id])).join('')}</div>`;
+  else h += `<div class="empty2"><div class="glyph">${BOOK}</div><h3>Welcome to Pocket</h3><p>Write a story, or add a book from your Files to start reading. Everything stays on this phone.</p></div>`;
+  $('#view').innerHTML = h;
+  $('#hgoal').onclick = goalSheet; $('#hstat').onclick = () => nav(vStats);
+  if ($('#hread')) $('#hread').onclick = () => openBook(rd.id, true); if ($('#hwrite')) $('#hwrite').onclick = () => nav(() => vWork(wr.id));
+  $('#qnew').onclick = newStory; $('#qsur').onclick = surprise; $('#qidea').onclick = () => show('ideas'); $('#qadd').onclick = () => $('#hf').click();
+  $('#hf').onchange = e => importFiles(e.target.files, ok => { if (ok) show('library'); });
+  if ($('#hall')) $('#hall').onclick = () => show('library');
+  $$('[data-bk]').forEach(b => b.onclick = () => { if (S.gest && Date.now() - S.gest < 450) return; nav(() => vBook(b.dataset.bk)); }); wireTiles($('#view'), vHome);
+}
+const TABMAP = { ideas: 'stories', assets: 'stories', sync: 'settings' };
+function writeSeg(cur) {
+  const v = $('#view'); if (!v) return; v.insertAdjacentHTML('afterbegin', `<div class="seg wseg">${[['stories', 'Stories'], ['ideas', 'Ideas'], ['assets', 'Assets']].map(([k, l]) => `<button class="${cur === k ? 'on' : ''}" data-ws="${k}">${l}</button>`).join('')}</div>`);
+  $$('[data-ws]', v).forEach(b => b.onclick = () => { if (b.dataset.ws !== cur) show(b.dataset.ws); });
+}
+
 /* ---------- tabs */
 function show(tab) {
-  stopSpeak(); S.tab = tab; S.stack = []; S.cur = null; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  stopSpeak(); S.tab = tab; S.stack = []; S.cur = null; $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === (TABMAP[tab] || tab)));
   if (NAV.mode === 'bubble' && NAV.open) { NAV.open = false; navApply(); } navIcon();
-  ({ stories: vStories, ideas: vIdeas, assets: vAssets, library: vLibrary, sync: vSync, settings: vSettings })[tab]();
+  ({ home: vHome, stories: vStories, ideas: vIdeas, assets: vAssets, library: vLibrary, sync: vSync, settings: vSettings })[tab]();
 }
 
 /* ---------- stories */
@@ -403,6 +519,7 @@ async function vStories() {
   if ($('#srch2')) $('#srch2').onclick = searchSheet;
   $('#goal').onclick = goalSheet; if ($('#cont')) $('#cont').onclick = () => openResume(rs); if ($('#bkgo')) $('#bkgo').onclick = backupSheet;
   $('#sur').onclick = surprise; $('#newst').onclick = newStory; if ($('#newst2')) $('#newst2').onclick = newStory;
+  writeSeg('stories');
 }
 async function vWork(id) {
   const w = await get('works', id); if (!w) return pop(); setBar(w.title, true); S.cur = null;
@@ -475,6 +592,7 @@ async function vIdeas() {
   $('#im').onclick = e => dictate($('#it'), e.target);
   $$('[data-d]').forEach(b => b.onclick = async () => { const i = await get('inbox', b.dataset.d); i.done = !i.done; await put('inbox', i); vIdeas(); });
   $$('[data-x]').forEach(b => b.onclick = async () => { if (await yes('Delete this idea?', 'Only deleted on this phone; a copy that already reached your laptop stays there.', 'Delete')) { await del('inbox', b.dataset.x); vIdeas(); } });
+  writeSeg('ideas');
 }
 
 /* ---------- assets */
@@ -505,6 +623,7 @@ async function vAssets() {
   $$('[data-f]').forEach(b => b.onclick = () => { S.afilter = b.dataset.f; vAssets(); }); $$('[data-a]').forEach(c => c.onclick = () => nav(() => vAsset(c.dataset.a)));
   $('#newa').onclick = () => nav(() => vAsset(null)); $('#scanall').onclick = scanAllSheet;
   all('works').then(ws => { const ps = charParts(list); rows.forEach(a => { const u = usageFor(a, ws, ps), el = $(`[data-use="${a.id}"]`); if (el) el.textContent = u.length ? ' · in ' + u.length + ' stor' + (u.length > 1 ? 'ies' : 'y') : ' · not used yet'; }); });
+  writeSeg('assets');
 }
 function scanAllSheet() {
   modal(`<h2>✨ Find assets in my stories</h2><p class="mut">Reads your chapters and adds the characters, places, creatures, factions, races and more it finds. It sends the chapter text to your cloud AI. Nothing you wrote is overwritten.</p><div class="row"><button class="btn primary" id="sa1">Start</button><button class="btn" data-a="x">Close</button></div><div id="sap" class="mut" style="margin-top:8px"></div><div id="sao"></div>`, (sh, close) => {
@@ -835,8 +954,10 @@ function renderResult(r) {
 
 /* ---------- settings */
 async function vSettings() {
-  setBar('More'); const wk = (await all('works')).filter(w => !w.lib); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {});
-  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.9.10</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+  setBar('More'); const wk = (await all('works')).filter(w => !w.lib); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {}), sm = await kget('startmode', 'resume');
+  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.10.0</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+    <div class="sec">Reading</div>
+    <div class="mrow tap" id="rst"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reading stats</span>${CHEV}</div>
     <div class="sec">Writing</div>
     <div class="mrow tap" id="lab"><svg class="ic" viewBox="0 0 24 24"><path d="M4 19.5V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2"/><path d="M9 8h6M9 12h4"/></svg><span>Style Lab</span>${CHEV}</div>
     <div class="mrow tap" id="gl"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 12h.01"/></svg><span>Writing goal</span>${CHEV}</div>
@@ -849,13 +970,13 @@ async function vSettings() {
     <div class="sec">Your data</div>
     <div class="mrow tap" id="bku"><svg class="ic" viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1 0 8z"/></svg><span>Back up and restore</span>${CHEV}</div>
     <div class="sec">Settings</div>
-    <div class="card"><h3>Look</h3><label>Theme</label><select id="th">${['auto', 'light', 'dark'].map(x => `<option ${x === th ? 'selected' : ''}>${x}</option>`).join('')}</select><label>Menu</label><select id="nvm"><option value="bar" ${NAV.mode === 'bar' ? 'selected' : ''}>Tab bar (always shown)</option><option value="bubble" ${NAV.mode === 'bubble' ? 'selected' : ''}>Round bubble (hold and drag to move it)</option></select><label>Reading voice speed</label><select id="rt">${[0.8, 1, 1.2, 1.5].map(x => `<option ${x === S.rate ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    <div class="card"><h3>Look</h3><label>Theme</label><select id="th">${['auto', 'light', 'dark'].map(x => `<option ${x === th ? 'selected' : ''}>${x}</option>`).join('')}</select><label>When Pocket opens</label><select id="smd"><option value="resume" ${sm === 'resume' ? 'selected' : ''}>Take me to where I left off</option><option value="home" ${sm === 'home' ? 'selected' : ''}>Show Home</option></select><label>Menu</label><select id="nvm"><option value="bar" ${NAV.mode === 'bar' ? 'selected' : ''}>Tab bar (always shown)</option><option value="bubble" ${NAV.mode === 'bubble' ? 'selected' : ''}>Round bubble (hold and drag to move it)</option></select><label>Reading voice speed</label><select id="rt">${[0.8, 1, 1.2, 1.5].map(x => `<option ${x === S.rate ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
     <div class="card"><h3>Install on your home screen</h3><p class="mut">iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome menu → <b>Install app</b>. After that it opens like a normal app, with no internet needed.</p><button class="btn" id="pst">Ask the phone to keep my data safe</button><div class="mut" id="pstn"></div></div>
     <div class="card"><h3>Safety copies</h3><p class="mut">A copy is made automatically before each sync (last 3 are kept).</p>${bs.map(b => `<div class="row sp"><span class="mut">${new Date(b.at * 1000).toLocaleString()} · ${esc(b.reason)}</span><button class="btn sm" data-rs="${b.id}">Restore</button></div>`).join('') || '<span class="mut">None yet.</span>'}<button class="btn" id="bk" style="margin-top:8px">Make a copy now</button></div>
     <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><div class="row" style="margin-top:8px"><button class="btn" id="cs">Save</button><button class="btn" id="ctest">🩺 Test my AI providers</button></div></div>
-    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.9.10. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
+    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.10.0. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
   $('#nvm').onchange = async e => { NAV.mode = e.target.value; NAV.open = false; await kset('navmode', NAV.mode); navApply(); }; $('#pal').onclick = paletteSheet; $('#pets').onclick = petSheet; $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#srch').onclick = searchSheet; $('#bku').onclick = backupSheet;
-  $('#gosync').onclick = () => show('sync');
+  $('#gosync').onclick = () => show('sync'); $('#rst').onclick = () => nav(vStats); $('#smd').onchange = e => kset('startmode', e.target.value);
   $('#th').onchange = async e => { await kset('theme', e.target.value); applyTheme(e.target.value); }; $('#rt').onchange = e => { S.rate = parseFloat(e.target.value); kset('rate', S.rate); };
   $('#pst').onclick = async () => { const ok = navigator.storage && navigator.storage.persist ? await navigator.storage.persist() : false; $('#pstn').textContent = ok ? 'Done: the phone won’t clear this app’s data when space runs low.' : 'The phone didn’t grant it. Installing to the home screen usually helps.'; };
   $('#ctest').onclick = providerTest; $('#cs').onclick = async () => { const u = $('#cu').value.trim().replace(/\/+$/, ''); if (u && !/^https:\/\//.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(u)) return toast('The address must start with https://', true); await kset('cloud', { url: u, token: $('#ct').value.trim() }); toast('Saved'); };
@@ -927,7 +1048,7 @@ function charLook(a) {
   return { hair, eye, skin, cloth, accent, pants: '#3a3a52', hairStyle: style === 'bald' ? 'short' : style, bald: style === 'bald', cloak: /\b(cloak|cape|mantle)\b/.test(t), hat: /\b(witch|wizard|mage|sorcer)/.test(t) || /\bpointed hat\b/.test(t) ? 'wizard' : /\b(cap|hood|beret)\b/.test(t) ? 'cap' : '', glasses: /\b(glasses|spectacles|monocle)\b/.test(t), scarf: /\bscarf\b/.test(t), ears: /\b(elf|elven|elvish)\b/.test(t) ? 'elf' : '', horns: /\b(horns?|demon|oni)\b/.test(t), belt: true, item: /\b(sword|blade|katana)\b/.test(t) ? 'sword' : /\b(staff|wand)\b/.test(t) ? 'staff' : '' };
 }
 function charTraits(a) { const f = a.fields || {}, t = [f.personality, f.role, a.summary].filter(Boolean).join(' ').toLowerCase(); return { lively: /\b(energetic|cheerful|playful|reckless|bold|loud|excitable|mischiev)/.test(t), calm: /\b(calm|quiet|shy|gentle|reserved|stoic|serene)/.test(t), reads: /\b(scholar|bookish|reader|librarian|wizard|mage|studious|clever|scribe|writer)/.test(t), aloof: /\b(cold|cruel|aloof|hostile|ruthless|villain|menacing|dangerous|vampire|assassin)/.test(t) }; }
-const PETCFG = { on: true, mode: 'pet', species: 'cat', fur: 'ginger', name: 'Mochi', sz: 2, energy: 'normal', where: 'both', follow: 'chapter', withPet: true, season: true };
+const PETCFG = { on: true, mode: 'pet', species: 'cat', fur: 'ginger', name: 'Mochi', sz: 2, energy: 'normal', where: 'both', follow: 'chapter', withPet: true, season: true, acc: 'auto' };
 function petMigrate(c) { c = Object.assign({}, c); if (c.kind && !c.mode) { c.mode = c.kind === 'character' ? 'character' : 'pet'; delete c.kind; } if (c.sz == null) c.sz = c.size ? Math.max(1, Math.min(4, (c.size | 0) - 1)) : 2; delete c.size; return c; }
 let PCACHE = { k: '', v: null };
 async function petProvide(scope) {
@@ -954,10 +1075,11 @@ async function petSheet() {
     <label>Size</label><select id="psz">${opt([[1, 'Tiny'], [2, 'Small'], [3, 'Medium'], [4, 'Large']], c.sz)}</select>
     <label>How lively</label><select id="pen">${opt([['calm', 'Calm (naps a lot)'], ['normal', 'Normal'], ['playful', 'Playful']], c.energy)}</select>
     <label>Where</label><select id="pwh">${opt([['both', 'Reading and writing'], ['reading', 'Reading only'], ['writing', 'Writing only'], ['everywhere', 'Everywhere in the app']], c.where)}</select>
+    <label>Accessory (earned by reading)</label><select id="pac">${[['auto', 'Best one I have earned'], ['none', 'None'], ...PP.ACCS.map(a => [a[0], (PP.unlocked().indexOf(a[0]) >= 0 ? '' : '🔒 ') + a[0][0].toUpperCase() + a[0].slice(1) + ' · ' + a[1] + ' h of reading'])].map(([v, l]) => `<option value="${v}" ${v === (c.acc || 'auto') ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <div class="row sp" style="margin-top:8px"><span>Festive hats in December</span><input type="checkbox" id="pse" ${c.season ? 'checked' : ''} style="width:22px;height:22px"></div>
     <div class="row sp" style="margin-top:12px"><button class="btn" data-a="c">Cancel</button><button class="btn primary" data-a="s">Save</button></div>`, (sheet, close) => {
-    const prev = () => { const cv = sheet.querySelector('#ppv'); try { PP.preview(cv, { kind: 'pet', species: c.species, fur: c.fur, pose: 'sit', scale: 3 }); } catch (e) { } };
-    const live = () => { const k = sheet.querySelector('#pk').value; c.on = sheet.querySelector('#pon').checked; c.mode = k === 'pet' ? 'pet' : 'character'; if (k !== 'pet') c.follow = k.split(':')[1]; c.withPet = sheet.querySelector('#pwp').checked; c.name = (sheet.querySelector('#pnm').value || 'Mochi').trim(); c.sz = +sheet.querySelector('#psz').value; c.energy = sheet.querySelector('#pen').value; c.where = sheet.querySelector('#pwh').value; c.season = sheet.querySelector('#pse').checked; sheet.querySelector('#pfw').hidden = c.mode === 'pet'; prev(); PP.apply(c); };
+    const prev = () => { const cv = sheet.querySelector('#ppv'); try { PP.preview(cv, { kind: 'pet', species: c.species, fur: c.fur, pose: 'sit', scale: 3, acc: c.acc === 'none' ? null : (c.acc && c.acc !== 'auto' ? (PP.unlocked().indexOf(c.acc) >= 0 ? c.acc : null) : (PP.unlocked().slice(-1)[0] || null)) }); } catch (e) { } };
+    const live = () => { const k = sheet.querySelector('#pk').value; c.on = sheet.querySelector('#pon').checked; c.mode = k === 'pet' ? 'pet' : 'character'; if (k !== 'pet') c.follow = k.split(':')[1]; c.withPet = sheet.querySelector('#pwp').checked; c.name = (sheet.querySelector('#pnm').value || 'Mochi').trim(); c.sz = +sheet.querySelector('#psz').value; c.energy = sheet.querySelector('#pen').value; c.where = sheet.querySelector('#pwh').value; c.season = sheet.querySelector('#pse').checked; c.acc = sheet.querySelector('#pac').value; sheet.querySelector('#pfw').hidden = c.mode === 'pet'; prev(); PP.apply(c); };
     sheet.querySelectorAll('select,input').forEach(x => { x.onchange = live; x.oninput = live; });
     const wireFur = () => sheet.querySelectorAll('.fur').forEach(b => b.onclick = () => { c.fur = b.dataset.f; sheet.querySelectorAll('.fur').forEach(x => x.classList.toggle('on', x === b)); live(); });
     sheet.querySelector('#psp').onchange = () => { c.species = sheet.querySelector('#psp').value; c.fur = Object.keys(PP.COATS[c.species])[0]; sheet.querySelector('#pfur').innerHTML = furHtml(); wireFur(); live(); };
@@ -980,7 +1102,7 @@ const FONTS = [
 const MODES = [['scroll', 'Scroll', 'Move through the text by scrolling, like a web page.'], ['swipe', 'Swipe pages', 'Real pages. Swipe left or right to turn.'], ['tap', 'Tap pages', 'Real pages. Tap the left or right edge to turn.'], ['auto', 'Auto-scroll', 'The text moves by itself. Tap to pause.']];
 const RTHEMES = [['auto', 'Auto'], ['paper', 'Paper'], ['sepia', 'Sepia'], ['night', 'Night'], ['black', 'Black']];
 const SPEEDS = [15, 30, 50, 80, 120], SPNAME = ['Slow', 'Gentle', 'Medium', 'Fast', 'Very fast'];
-const P = { font: 'ny', lh: 1.8, mode: 'scroll', rtheme: 'auto', speed: 1, anim: true };
+const P = { font: 'ny', lh: 1.8, mode: 'scroll', rtheme: 'auto', speed: 1, anim: true, br: 1, autohide: true };
 const RS = { sleep: 0, t: 0 };
 async function loadPrefs() { Object.assign(P, await kget('prefs', {})); VOICE = await kget('voice', null); applyType(); }
 const savePrefs = () => kset('prefs', P);
@@ -993,6 +1115,7 @@ function prefSheet(o) {
   const chip = (on, attr, v, label) => `<button class="chip ${on ? 'on' : ''}" ${attr}="${v}">${label}</button>`;
   const body = () => (o.reader ? `<label>Page movement</label><div class="modes">${MODES.map(m => `<button class="mopt ${P.mode === m[0] ? 'on' : ''}" data-md="${m[0]}"><b>${m[1]}</b><span>${m[2]}</span></button>`).join('')}</div>`
       + (P.mode === 'swipe' || P.mode === 'tap' ? `<label>Page turn</label><div class="row">${chip(P.anim, 'data-an', 1, 'Slide')}${chip(!P.anim, 'data-an', 0, 'Instant')}</div>` : '')
+      + `<label>Controls while scrolling</label><div class="row">${chip(P.autohide !== false, 'data-ah', 1, 'Hide automatically')}${chip(P.autohide === false, 'data-ah', 0, 'Always show')}</div>`
       + (P.mode === 'auto' ? `<label>Scroll speed</label><div class="row">${SPNAME.map((n, i) => chip(P.speed === i, 'data-sp', i, n)).join('')}</div>` : '') : '')
     + `<label>Font</label><div class="fonts">${FONTS.map(f => `<button class="fopt ${P.font === f[0] ? 'on' : ''}" data-ft="${f[0]}" style="font-family:${f[2]}">${f[1]}</button>`).join('')}</div>`
     + `<label>Size</label><div class="row"><button class="btn sm" data-sz="-1">A−</button><b style="min-width:34px;text-align:center">${S.size}</b><button class="btn sm" data-sz="1">A+</button></div>`
@@ -1004,21 +1127,41 @@ function prefSheet(o) {
     sh.onclick = async e => {
       const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.a === 'x') return close();
       if (d.ft) P.font = d.ft; else if (d.lh) P.lh = parseFloat(d.lh); else if (d.sz) { S.size = Math.max(13, Math.min(34, S.size + parseInt(d.sz, 10))); await kset('size', S.size); }
-      else if (d.md) P.mode = d.md; else if (d.rt) P.rtheme = d.rt; else if (d.an) P.anim = d.an === '1'; else if (d.sp) P.speed = parseInt(d.sp, 10); else if (d.sl !== undefined) setSleep(parseInt(d.sl, 10)); else return;
+      else if (d.md) P.mode = d.md; else if (d.rt) P.rtheme = d.rt; else if (d.an) P.anim = d.an === '1'; else if (d.ah !== undefined) P.autohide = d.ah === '1'; else if (d.sp) P.speed = parseInt(d.sp, 10); else if (d.sl !== undefined) setSleep(parseInt(d.sl, 10)); else return;
       applyType(); await savePrefs(); draw(); if (o.after) o.after(d);
     };
   });
 }
 
+async function defineWord(word) {
+  word = (word || '').toLowerCase(); if (!word) return;
+  modal(`<h3>${esc(word)}</h3><div id="df" class="mut">Looking it up…</div><div class="row sp" style="margin-top:12px"><a class="btn sm" target="_blank" rel="noopener" href="https://en.wiktionary.org/wiki/${encodeURIComponent(word)}">Open in Wiktionary</a><button class="btn primary" data-a="x">Close</button></div>`, (sh, close) => {
+    sh.querySelector('[data-a=x]').onclick = close;
+    fetch('https://api.dictionaryapi.dev/v2/entries/en/' + encodeURIComponent(word)).then(r => r.ok ? r.json() : Promise.reject()).then(j => { const e = j[0], ms = (e.meanings || []).slice(0, 3); $('#df', sh).innerHTML = (e.phonetic ? `<p class="mut">${esc(e.phonetic)}</p>` : '') + ms.map(m => `<p><i>${esc(m.partOfSpeech)}</i> ${(m.definitions || []).slice(0, 2).map(d => '<br>• ' + esc(d.definition)).join('')}</p>`).join(''); $('#df', sh).classList.remove('mut'); })
+      .catch(() => { $('#df', sh).textContent = 'No definition found, or you are offline. Only this one word is sent when you look it up.'; });
+  });
+}
 /* ---------- reading mode */
 function openReader(w, startIdx, startRatio) {
   S.rcur = { w: w.id, c: (w.chapters[startIdx] || {}).id }; S.rdOpen = () => { const b = $('#rx'); if (b) b.click(); };
   castFor(w).then(x => { S.cast = x; });
-  let idx = startIdx, page = 0, pages = 1, W = 0, playing = false, raf = 0, lastT = 0, acc = 0, sx = 0, sy = 0, swiped = false, svt = 0, cur = startRatio || 0, rz = 0;
+  let idx = startIdx, page = 0, pages = 1, W = 0, playing = false, raf = 0, lastT = 0, acc = 0, sx = 0, sy = 0, swiped = false, svt = 0, cur = startRatio || 0, rz = 0, act = Date.now(), rdSec = 0, rdW = 0, lastR = null, lastTop = 0, fin = false, statT = 0, selT = 0;
   const el = document.createElement('div'); el.id = 'reader'; document.body.appendChild(el);
   let rb = null, pgs = null; const ch = () => w.chapters[idx], paged = () => P.mode === 'swipe' || P.mode === 'tap';
-  const ratio = () => { if (!rb) return cur; if (paged()) return pages > 1 ? page / (pages - 1) : 0; const m = rb.scrollHeight - rb.clientHeight; return m > 0 ? rb.scrollTop / m : 0; };
-  const progress = () => { cur = ratio(); const i = $('#rbi', el), p = $('#rpc', el); if (i) i.style.width = Math.round((paged() ? (page + 1) / pages : cur) * 100) + '%'; if (p) p.textContent = paged() ? (page + 1) + ' / ' + pages : Math.round(cur * 100) + '%'; };
+  const ratio = () => { if (!rb) return cur; if (paged()) return pages > 1 ? page / (pages - 1) : 0; const a = pgs.querySelector('.read[data-ci="' + idx + '"]'); if (!a) return 0; const top = a.getBoundingClientRect().top - rb.getBoundingClientRect().top, m = a.offsetHeight - rb.clientHeight; return m > 0 ? Math.max(0, Math.min(1, -top / m)) : (rb.scrollTop + rb.clientHeight >= rb.scrollHeight - 2 && hi >= w.chapters.length - 1 ? 1 : 0); };
+  /* continuous scroll: neighbouring chapters are attached as you near either end, so the book reads like one long page */
+  let lo = startIdx, hi = startIdx;
+  const artEl = i => { const c = w.chapters[i]; return '<article class="read" data-ci="' + i + '">' + (c.text ? c.text.split(/\n+/).map(p => '<p>' + esc(p) + '</p>').join('') : '<p class="mut">This chapter is empty.</p>') + '</article>'; };
+  const divEl = i => '<div class="chdiv"><span>' + esc(w.chapters[i].title) + '</span></div>';
+  const mk = a => { const i = +a.dataset.ci, id = w.chapters[i].id; (w.marks || []).filter(m => m.c === id && m.kind === 'highlight').forEach(m => { try { hlQuote(a, m.quote, 'hlt', false); } catch (e) { } }); };
+  const endNote = () => { const t = $('#rtail', el); if (t) t.innerHTML = hi >= w.chapters.length - 1 ? '<div class="rdend">The end</div>' : ''; };
+  const appendNext = () => { if (hi >= w.chapters.length - 1) return false; hi++; $('#rtail', el).insertAdjacentHTML('beforebegin', divEl(hi) + artEl(hi)); mk($('#rtail', el).previousElementSibling); endNote(); return true; };
+  const prependPrev = () => { if (lo <= 0) return false; const h0 = rb.scrollHeight, t0 = rb.scrollTop; lo--; pgs.insertAdjacentHTML('afterbegin', artEl(lo) + divEl(lo + 1)); mk(pgs.firstElementChild); rb.scrollTop = t0 + (rb.scrollHeight - h0); return true; };
+  const fill = () => { if (paged() || !rb) return; let n = 0; while (rb.scrollTop + rb.clientHeight > rb.scrollHeight - 1.6 * rb.clientHeight && n++ < 4 && appendNext()); n = 0; while (rb.scrollTop < 1.2 * rb.clientHeight && n++ < 4 && prependPrev()); };
+  const activeIdx = () => { const t0 = rb.getBoundingClientRect().top, y = rb.clientHeight * .3; let ai = lo; $$('.read', pgs).forEach(a => { if (a.getBoundingClientRect().top - t0 <= y) ai = +a.dataset.ci; }); return ai; };
+  const flush = () => { const a = rdSec, b = rdW; rdSec = 0; rdW = 0; if (a > 0 || b > 0) logRead(a, b, w.id); };
+  const finCheck = () => { if (fin || idx !== w.chapters.length - 1 || cur < .96) return; fin = true; if (w.shelf !== 'done') { w.shelf = 'done'; (w.lib ? putLib(w) : saveWork(w, false)).catch(() => { }); toast('🎉 Finished ' + w.title); if (window.PocketPet) PocketPet.event('goal'); } };
+  const progress = () => { if (!paged() && rb) { const ai = activeIdx(); if (ai !== idx) { idx = ai; lastR = null; const sp = $('.rdt span', el); if (sp) sp.textContent = ch().title; S.rcur = { w: w.id, c: ch().id }; if (window.PocketPet) PocketPet.event('goal'); } } cur = ratio(); { const cw = words(ch().text || ''); if (lastR !== null) { const d = cur - lastR; if (d > 0 && d < .25) rdW += d * cw; } lastR = cur; act = Date.now(); finCheck(); const th = $('#rbi2', el); if (th) th.style.width = Math.round((paged() ? (page + 1) / pages : cur) * 100) + '%'; } const i = $('#rbi', el), p = $('#rpc', el); if (i) i.style.width = Math.round((paged() ? (page + 1) / pages : cur) * 100) + '%'; if (p) p.textContent = paged() ? (page + 1) + ' / ' + pages : Math.round(cur * 100) + '%'; };
   const save = () => { clearTimeout(svt); svt = setTimeout(() => { kset('resume', { w: w.id, c: ch().id, r: cur, at: now(), rd: 1 }); kset('prog_' + w.id, { c: ch().id, r: cur, at: now() }); }, 300); };
   const stopAuto = () => { playing = false; cancelAnimationFrame(raf); const b = $('#rp', el); if (b) b.textContent = '▶'; };
   const startAuto = () => { if (P.mode !== 'auto') return; playing = true; acc = 0; lastT = 0; const b = $('#rp', el); if (b) b.textContent = '⏸'; raf = requestAnimationFrame(tick); };
@@ -1026,7 +1169,7 @@ function openReader(w, startIdx, startRatio) {
   function tick(t) {
     if (!playing) return; if (!lastT) lastT = t; acc += SPEEDS[P.speed] * Math.min(0.2, (t - lastT) / 1000); lastT = t; const st = Math.floor(acc);
     if (st > 0) { acc -= st; rb.scrollTop += st; }
-    if (rb.scrollTop >= rb.scrollHeight - rb.clientHeight - 1) { stopAuto(); el.classList.remove('nobars'); toast('End of chapter'); } else raf = requestAnimationFrame(tick);
+    fill(); if (rb.scrollTop >= rb.scrollHeight - rb.clientHeight - 1 && hi >= w.chapters.length - 1) { stopAuto(); el.classList.remove('nobars'); toast('End of chapter'); } else raf = requestAnimationFrame(tick);
   }
   function layout() {
     const cs = getComputedStyle(rb), pad = 22; W = rb.clientWidth; const H = rb.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
@@ -1037,28 +1180,37 @@ function openReader(w, startIdx, startRatio) {
     if (n < 0) return prevChapter(true); if (n >= pages) return nextChapter();
     page = n; pgs.style.transition = anim && P.anim ? '' : 'none'; pgs.style.transform = 'translateX(' + (-page * W) + 'px)'; progress(); save();
   }
-  const nextChapter = () => { if (idx < w.chapters.length - 1) { idx++; render(0); } else toast('End of the story'); };
+  const nextChapter = () => { if (idx < w.chapters.length - 1) { idx++; lastR = null; if (window.PocketPet) PocketPet.event('goal'); render(0); } else toast('End of the story'); };
   const prevChapter = end => { if (idx > 0) { idx--; render(end ? 1 : 0); } else toast('This is the first chapter'); };
   function place(r) {
     if (paged()) { layout(); goPage(Math.max(0, Math.min(pages - 1, Math.round(r * (pages - 1)))), false); }
-    else { const m = rb.scrollHeight - rb.clientHeight; rb.scrollTop = r * m; progress(); }
+    else { const a = pgs.querySelector('.read[data-ci="' + idx + '"]'); if (a) { const at = a.getBoundingClientRect().top - rb.getBoundingClientRect().top + rb.scrollTop, m = Math.max(0, a.offsetHeight - rb.clientHeight); rb.scrollTop = at + r * m; } fill(); progress(); }
   }
   function render(r) {
     stopAuto(); const c = ch();
     el.className = 'rd rd-' + P.rtheme + ' m-' + P.mode;
-    const paras = c.text ? c.text.split(/\n+/).map(p => '<p>' + esc(p) + '</p>').join('') : '<p class="mut">This chapter is empty.</p>';
+    lo = idx; hi = idx; const paras = c.text ? c.text.split(/\n+/).map(p => '<p>' + esc(p) + '</p>').join('') : '<p class="mut">This chapter is empty.</p>';
     el.innerHTML = `<header class="rdbar"><button class="ib" id="rx" aria-label="Close reader"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="rdt"><b>${esc(w.title)}</b><span>${esc(c.title)}</span></div><button class="ib aa" id="ra" aria-label="Reading options">Aa</button></header>
-      <div class="rdbody" id="rb"><div class="pgs" id="pgs"><article class="read">${paras}</article>${paged() ? '' : `<div class="rdnav"><button class="btn" id="cp" ${idx ? '' : 'disabled'}>‹ Previous</button><span class="mut">Chapter ${idx + 1} of ${w.chapters.length}</span><button class="btn primary" id="cn" ${idx < w.chapters.length - 1 ? '' : 'disabled'}>Next ›</button></div>`}</div></div>
+      <div class="rq" id="rq" hidden><div class="rqr"><small>A</small><input type="range" id="rqs" min="14" max="32" step="1" value="${S.size}"><big>A</big></div><div class="rqr"><span>🔅</span><input type="range" id="rqb" min="35" max="110" step="1" value="${Math.round((P.br || 1) * 100)}"><span>🔆</span></div><div class="rqr rqc">${RTHEMES.map(t => `<button class="chip ${P.rtheme === t[0] ? 'on' : ''}" data-rqt="${t[0]}">${t[1]}</button>`).join('')}</div><button class="btn sm" id="rqm" style="width:100%">More reading options…</button></div><div class="rthin"><i id="rbi2"></i></div>
+      <div class="rdbody" id="rb"><div class="pgs" id="pgs"><article class="read" data-ci="${idx}">${paras}</article>${paged() ? '' : `<div id="rtail"></div><div class="rdnav" hidden><button class="btn" id="cp" ${idx ? '' : 'disabled'}>‹ Previous</button><span class="mut">Chapter ${idx + 1} of ${w.chapters.length}</span><button class="btn primary" id="cn" ${idx < w.chapters.length - 1 ? '' : 'disabled'}>Next ›</button></div>`}</div></div>
       <footer class="rdfoot"><button class="ib" id="rl" aria-label="${paged() ? 'Previous page' : 'Previous chapter'}">‹</button><div class="rbar"><i id="rbi"></i></div><span id="rpc" class="rpc"></span>${P.mode === 'auto' ? '<button class="ib" id="rp" aria-label="Play or pause">▶</button>' : ''}<button class="ib" id="rs" aria-label="Read aloud">🔊</button><button class="ib" id="rn" aria-label="${paged() ? 'Next page' : 'Next chapter'}">›</button></footer>`;
     rb = $('#rb', el); pgs = $('#pgs', el);
-    $('#rx', el).onclick = close; $('#ra', el).onclick = () => prefSheet({ reader: true, after: d => { if (d.sl !== undefined || d.sp !== undefined) return; render(cur); } });
+    $('#rx', el).onclick = close; el.style.filter = (P.br && P.br < 1) || P.br > 1 ? 'brightness(' + P.br + ')' : '';
+    const rq = $('#rq', el), openOpts = () => prefSheet({ reader: true, after: d => { if (d.sl !== undefined || d.sp !== undefined) return; render(cur); } });
+    $('#ra', el).onclick = () => { rq.hidden = !rq.hidden; el.classList.remove('nobars'); };
+    $('#rqm', el).onclick = () => { rq.hidden = true; openOpts(); };
+    $('#rqs', el).oninput = e => { const r0 = ratio(); S.size = +e.target.value; applyType(); if (!paged()) { place(r0); } else { clearTimeout(rz); rz = setTimeout(() => render(r0), 250); } };
+    $('#rqs', el).onchange = () => kset('size', S.size);
+    $('#rqb', el).oninput = e => { P.br = +e.target.value / 100; el.style.filter = P.br === 1 ? '' : 'brightness(' + P.br + ')'; }; $('#rqb', el).onchange = savePrefs;
+    $$('[data-rqt]', el).forEach(b => b.onclick = () => { P.rtheme = b.dataset.rqt; savePrefs(); render(cur); });
     $('#rl', el).onclick = () => paged() ? goPage(page - 1, true) : prevChapter(); $('#rn', el).onclick = () => paged() ? goPage(page + 1, true) : nextChapter();
     if ($('#cp', el)) { $('#cp', el).onclick = () => prevChapter(); $('#cn', el).onclick = () => nextChapter(); }
     if ($('#rp', el)) $('#rp', el).onclick = toggleAuto;
-    $('#rs', el).onclick = () => S.speaking ? stopSpeak() : speak(c.text || '');
-    rb.onscroll = () => { if (!paged()) { progress(); save(); } };
+    $('#rs', el).onclick = () => S.speaking ? stopSpeak() : speak(ch().text || '');
+    rb.onscroll = () => { if (!paged()) { fill(); progress(); save(); const t = rb.scrollTop, d = t - lastTop; if (P.autohide !== false && !playing) { if (d > 14 && t > 80) { el.classList.add('nobars'); rq.hidden = true; } else if (d < -22) el.classList.remove('nobars'); } lastTop = t; } };
+    $$('.read', el).forEach(mk); lastR = null; endNote();
     rb.onclick = e => {
-      if (swiped) { swiped = false; return; } if (e.target.closest('button')) return; const x = e.clientX / window.innerWidth;
+      if (swiped) { swiped = false; return; } if (e.target.closest('button')) return; if (!rq.hidden) { rq.hidden = true; return; } { const sl = window.getSelection(); if (sl && !sl.isCollapsed) return; } const x = e.clientX / window.innerWidth;
       if (P.mode === 'tap') { if (x < 0.33) return goPage(page - 1, true); if (x > 0.67) return goPage(page + 1, true); }
       if (P.mode === 'auto') return toggleAuto(); el.classList.toggle('nobars');
     };
@@ -1067,8 +1219,26 @@ function openReader(w, startIdx, startRatio) {
     requestAnimationFrame(() => { place(r); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (rb && el.isConnected) place(cur); }); });
   }
   const onResize = () => { clearTimeout(rz); rz = setTimeout(() => { if (el.isConnected) render(cur); }, 200); };
-  function close() { stopAuto(); stopSpeak(); window.removeEventListener('resize', onResize); clearTimeout(svt); const saved = Promise.all([kset('resume', { w: w.id, c: ch().id, r: cur, at: now(), rd: 1 }), kset('prog_' + w.id, { c: ch().id, r: cur, at: now() })]).catch(() => { }), cid = ch().id; el.remove(); S.rdOpen = null; S.rcur = null; saved.then(() => { if (S.cur) vChapter(w.id, cid); else if (S.tab === 'library') { if (S.stack.length) { const f = S.stack[S.stack.length - 1]; f(); } else vLibrary(); } else if (S.tab === 'stories' && !S.stack.length) vStories(); }); }
-  window.addEventListener('resize', onResize); render(startRatio || 0);
+  function close() { stopAuto(); stopSpeak(); flush(); clearInterval(statT); document.removeEventListener('selectionchange', selFn); window.removeEventListener('resize', onResize); clearTimeout(svt); const saved = Promise.all([kset('resume', { w: w.id, c: ch().id, r: cur, at: now(), rd: 1 }), kset('prog_' + w.id, { c: ch().id, r: cur, at: now() })]).catch(() => { }), cid = ch().id; el.remove(); S.rdOpen = null; S.rcur = null; saved.then(() => { if (S.cur) vChapter(w.id, cid); else if (S.tab === 'library') { if (S.stack.length) { const f = S.stack[S.stack.length - 1]; f(); } else vLibrary(); } else if (S.tab === 'stories' && !S.stack.length) vStories(); }); }
+  window.addEventListener('resize', onResize); el.addEventListener('pointerdown', () => { act = Date.now(); });
+  statT = setInterval(() => { if (document.hidden) return; if (Date.now() - act < 45000 || playing || S.speaking) rdSec += 5; if (rdSec >= 30) flush(); }, 5000);
+  /* select a word or phrase: highlight, note, define, copy */
+  const selFn = () => { clearTimeout(selT); selT = setTimeout(() => {
+    const sel = window.getSelection(); let root = null; { const n = sel && sel.anchorNode; const pe = n && (n.nodeType === 1 ? n : n.parentElement); root = pe && pe.closest ? pe.closest('.read') : null; if (root && !el.contains(root)) root = null; } let b = $('#rsel', el); const q = sel ? sel.toString().trim().replace(/\s+/g, ' ') : '';
+    if (!root || !sel || sel.isCollapsed || q.length < 2 || q.length > 600) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('div'); b.id = 'rsel'; el.appendChild(b); }
+    const one = q.split(' ').length <= 2;
+    b.innerHTML = '<button id="rs1">🖍 Highlight</button><button id="rs2">📝 Note</button>' + (one ? '<button id="rs3">📖 Define</button>' : '') + '<button id="rs4">Copy</button>';
+    const r = sel.getRangeAt(0).getBoundingClientRect(), bw = b.offsetWidth || 260; b.style.left = Math.max(8, Math.min(window.innerWidth - bw - 8, r.left + r.width / 2 - bw / 2)) + 'px'; b.style.top = Math.max(70, r.top - 52) + 'px';
+    b.querySelectorAll('button').forEach(x => { x.onmousedown = x.ontouchstart = ev => ev.preventDefault(); });
+    const mark = async note => { w.marks = w.marks || []; w.marks.push({ id: uid(), kind: 'highlight', c: w.chapters[+root.dataset.ci].id, quote: q, note: note || '', at: now() }); await (w.lib ? putLib(w) : saveWork(w, false)); sel.removeAllRanges(); b.remove(); try { hlQuote(root, q, 'hlt', false); } catch (e) { } toast(note ? 'Note saved' : 'Highlighted'); };
+    $('#rs1', b).onclick = () => mark('');
+    $('#rs2', b).onclick = async () => { const n = await ask('Note', 'Your note on “' + (q.length > 40 ? q.slice(0, 40) + '…' : q) + '”', '', true); if (n) mark(n); };
+    if ($('#rs3', b)) $('#rs3', b).onclick = () => { const wd = q.replace(/[^\p{L}'’-]/gu, ''); sel.removeAllRanges(); b.remove(); defineWord(wd); };
+    $('#rs4', b).onclick = () => { try { navigator.clipboard.writeText(q); toast('Copied'); } catch (e) { } sel.removeAllRanges(); b.remove(); };
+  }, 260); };
+  document.addEventListener('selectionchange', selFn);
+  render(startRatio || 0);
   return { close };
 }
 
@@ -1493,7 +1663,7 @@ function providerHint(e) {
 }
 
 /* ---------- update check */
-const APP_VERSION = '1.9.10';
+const APP_VERSION = '1.10.0';
 const vnum = v => String(v).split('.').map(n => parseInt(n, 10) || 0), newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function reloadFresh() { try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { } try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { } location.reload(); }
 function updateSheet() {
@@ -1708,11 +1878,19 @@ function appBack() {
   if (m && !m.hidden && S.mclose) return S.mclose();
   if (NAV.mode === 'bubble' && NAV.open) { NAV.open = false; navApply(); return; }
   if (S.stack.length) return pop();
-  if (S.tab !== 'stories') return show('stories');
+  if (S.tab !== 'home') return show('home');
 }
 function guardHistory() {
   try { history.replaceState({ pk: 0 }, ''); history.pushState({ pk: 1 }, ''); } catch (e) { return; }
   window.addEventListener('popstate', () => { try { history.pushState({ pk: 1 }, ''); } catch (e) { } appBack(); });
+  /* browsers skip history entries made without a tap, so add one more guard entry on the first touch */
+  let armed = 0; const arm = () => { if (armed) return; armed = 1; try { history.pushState({ pk: 1 }, ''); } catch (e) { } };
+  ['pointerdown', 'touchstart', 'click', 'keydown'].forEach(ev => window.addEventListener(ev, arm, { passive: true }));
+  /* edge swipes belong to the app: block the browser's own back/forward swipe and go back inside Pocket instead */
+  let ex = null; const EDGE = 18;
+  document.addEventListener('touchstart', e => { const t = e.touches[0]; if (e.touches.length === 1 && (t.clientX <= EDGE || t.clientX >= window.innerWidth - EDGE) && !(e.target.closest && e.target.closest('#bub,#tabs,input,textarea'))) { ex = { x: t.clientX, y: t.clientY, left: t.clientX <= EDGE, done: 0 }; if (e.cancelable) e.preventDefault(); } else ex = null; }, { passive: false });
+  document.addEventListener('touchmove', e => { if (!ex) return; if (e.cancelable) e.preventDefault(); const t = e.touches[0], dx = t.clientX - ex.x; if (!ex.done && Math.abs(dx) > 55 && Math.abs(t.clientY - ex.y) < Math.abs(dx)) { ex.done = 1; if ((ex.left && dx > 0) || (!ex.left && dx < 0)) appBack(); } }, { passive: false });
+  document.addEventListener('touchend', () => { ex = null; }); document.addEventListener('touchcancel', () => { ex = null; });
 }
 
 async function start() {
@@ -1720,9 +1898,10 @@ async function start() {
   S.size = await kget('size', 18); S.rate = await kget('rate', 1); applyTheme(await kget('theme', 'auto')); await loadPalette(); loadPet(); await loadPrefs();
   { let rt = 0; $('#view').addEventListener('scroll', () => { if (!S.cur) return; clearTimeout(rt); rt = setTimeout(() => { const v = $('#view'), m = v.scrollHeight - v.clientHeight; if (S.cur) kset('resume', { w: S.cur.w, c: S.cur.c, r: m > 0 ? v.scrollTop / m : 0, at: now(), rd: 0 }); }, 400); }); }
   $$('#tabs button[data-tab]').forEach(b => b.onclick = () => show(b.dataset.tab)); $('#back').onclick = pop; await navInit();
-  guardHistory(); show('stories');
+  guardHistory(); show('home'); petHours();
   if (S.mem) toast('Private mode: nothing will be saved after you close this page.', true);
   else if (!await kget('intro', false)) intro();
+  else if (await kget('startmode', 'resume') === 'resume') { try { const rs = await kget('resume', null); if (rs && now() - rs.at < 3 * 86400) { const w = await get('works', rs.w); if (w) { if (rs.rd) await openBook(rs.w, true); else await openResume(rs); } } } catch (e) { } }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
 }
 start();

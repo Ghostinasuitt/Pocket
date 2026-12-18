@@ -2,7 +2,7 @@
    It only ever serves the app's own files. It never fetches anything else.
    Version 1.9: it asks the network first (new versions show up on the next open),
    and falls back to the saved copy when you are offline or the connection is slow. */
-const CACHE = 'pocket-v1.9.10';
+const CACHE = 'pocket-v1.10.0';
 const FILES = ['./', 'index.html', 'pocket.css', 'pocket.js', 'pet.js', 'bundle.js', 'types.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
