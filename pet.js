@@ -356,6 +356,85 @@
   const SZ = { 1: 52, 2: 70, 3: 96, 4: 128 };
   const unit = () => { const dpr = window.devicePixelRatio || 1, n = Math.max(1, Math.round((SZ[ST.sz] || 70) * dpr / (GW * K))); return n / dpr; };
   const scale = () => unit() * K;
+
+  /* ================= sprite-sheet cat (1.11): hand-made pixel art played as frames ================= */
+  const SPM = {"idle":[[0,0,125,124,72.2,0,95.4,41.1,80.3,6,1],[127,0,125,124,72.4,0,93.7,43.1,79.7,6,1],[254,0,123,124,69.9,0,98.5,43.1,84.5,6,1],[379,0,124,123,70.3,0,88.3,44.8,80.3,6,1]],"walk":[[0,126,167,103,91.4,0,130.3,45.9,125.8,6,1],[169,126,165,101,88.6,0,137.4,38.6,125.5,6,1],[336,126,167,103,92.3,0,140.7,36.7,127.9,6,1],[505,126,165,100,90.7,0,135.8,39.5,124.0,6,1],[672,126,167,102,89.7,0,132.2,39.5,120.4,6,1],[841,126,167,103,92.5,0,130.0,42.1,127.5,6,1],[1010,126,166,101,89.2,0,131.0,46.6,119.0,6,1],[1178,126,163,100,87.2,0,122.0,34.5,120.6,6,1]],"run":[[0,231,173,98,95.6,-1,141.1,35.4,133.5,6,1],[175,231,161,98,82.5,-1,124.0,38.3,120.0,6,1],[338,231,152,98,74.9,-1,124.4,37.2,109.3,6,1],[492,231,157,83,82.0,-20,119.1,34.7,108.5,6,1],[651,231,162,81,88.1,-27,137.1,33.4,118.1,5,1],[815,231,159,102,90.2,-4,128.9,37.2,119.2,11,1],[976,231,145,96,77.0,-1,120.2,36.1,103.1,6,1],[1123,231,147,98,75.5,0,121.7,37.9,106.3,6,1]],"sit":[[0,335,141,103,74.4,0,105.3,42.9,102.4,6,1],[143,335,136,105,69.7,0,102.3,39.9,96.8,6,1],[281,335,120,108,68.0,0,92.5,39.1,81.6,6,1],[403,335,105,110,59.7,0,78.3,35.4,60.7,7,1]],"sleep":[[0,447,139,82,71.3,0,106.4,45.6,97.4,7,1],[141,447,134,77,67.4,0,98.3,44.6,89.3,6,1],[277,447,135,75,67.3,0,98.3,44.6,89.3,6,1],[414,447,133,75,66.1,0,97.3,44.6,88.3,6,1]],"lick":[[0,531,131,118,74.3,0,102.4,39.1,88.9,4,1],[133,531,122,118,68.6,0,100.5,52.5,86.7,6,1],[257,531,127,118,72.0,0,116.3,40.1,102.8,5,1],[386,531,122,117,70.3,0,94.2,39.5,80.8,6,1]],"pounce":[[0,651,185,82,104.5,0,158.2,38.1,145.2,6,1],[187,651,196,81,109.2,0,159.5,36.7,153.6,6,1],[385,651,175,95,98.1,-4,148.9,34.8,133.1,6,1],[562,651,193,79,105.1,-24,142.6,31.1,132.8,0,0],[757,651,185,92,108.5,0,152.4,40.9,147.2,7,1],[944,651,161,91,87.8,0,128.3,37.1,118.5,6,1]],"stretch":[[0,748,149,117,75.5,-1.0,116.0,36.7,109.8,6,1],[151,748,159,97,82.4,0.0,130.8,39.6,110.5,12,1],[312,748,178,109,79.8,0.0,113.4,67.4,113.1,29,0],[492,748,145,116,74.4,0.0,115.4,34.8,106.7,7,1]]};
+  const SPR = { ready: false, img: null, fur: {} }, BOXW = 200, BOXH = 128, GRND = 122, PADF = 3;
+  const FURMAP = { ginger: 'ginger', grey: 'grey', black: 'black', white: 'white', cream: 'cream', calico: 'ginger', tux: 'black', siamese: 'cream' };
+  const FURSPEC = {
+    grey: { s: [[24, 26, 34], [78, 84, 98], [128, 135, 150], [178, 184, 196]] },
+    black: { s: [[4, 4, 6], [14, 14, 20], [34, 36, 48], [70, 74, 92]], w: [.55, [150, 152, 165]] },
+    cream: { s: [[70, 48, 34], [168, 126, 82], [222, 184, 130], [246, 224, 178]] },
+    white: { s: [[120, 122, 140], [190, 192, 208], [236, 236, 244], [252, 250, 248]] }
+  };
+  function recolorAtlas(img, spec) {
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const x = c.getContext('2d'); x.drawImage(img, 0, 0); if (!spec) return c;
+    const im = x.getImageData(0, 0, c.width, c.height), d = im.data, S = spec.s, n = S.length - 1;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 8) continue; const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), df = mx - mn, s = mx > 0 ? df / mx : 0;
+      let h = 0; if (df > 1e-6 && mx === r) h = (((g - b) / df) + 6) % 6 * 60;
+      const orange = mx === r && g >= b && h >= 6 && h <= 50 && s > .30;
+      if (orange) { const t = Math.max(0, Math.min(1, (mx - .22) / .73)) * n, k = Math.min(n - 1, Math.floor(t)), f = t - k; for (let j = 0; j < 3; j++) d[i + j] = S[k][j] * (1 - f) + S[k + 1][j] * f; }
+      else if (spec.w && s < .28 && mx > .6) { for (let j = 0; j < 3; j++) d[i + j] = d[i + j] * spec.w[0] + spec.w[1][j] * (1 - spec.w[0]); }
+    }
+    x.putImageData(im, 0, 0); return c;
+  }
+  function furAtlas(fur) { const k = FURMAP[fur] || 'ginger'; if (!SPR.fur[k]) SPR.fur[k] = recolorAtlas(SPR.img, FURSPEC[k]); return SPR.fur[k]; }
+  (function loadSprites() { try { const im = new Image(); im.onload = () => { SPR.img = im; SPR.ready = true; acts.forEach(a => { if (a.cv) a.cv._sig = ''; }); }; im.onerror = () => { }; im.src = 'cat-ginger.png'; } catch (e) { } })();
+  const spr = a => a.kind === 'cat' && ST.species === 'cat' && SPR.ready;
+  const SC = () => (SZ[ST.sz] || 70) / 190;
+  // accessories are drawn from the eye and ear positions found in each frame
+  function drawAcc(c, f, r, ox, oy, acc, hat, nosc) {
+    if (!f[10]) return; const ex = ox + f[6] * r, ey = oy + f[7] * r, ax = ox + f[8] * r, ay = oy + f[9] * r, hw = 1.55 * (f[7] - f[9]) * r, o = '#2a1c24';
+    const poly2 = (pts, fill, st) => { c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); c.closePath(); c.fillStyle = fill; c.fill(); if (st) { c.lineWidth = Math.max(1, hw * .035); c.strokeStyle = o; c.lineJoin = 'round'; c.stroke(); } };
+    c.save(); c.lineJoin = 'round'; c.lineCap = 'round';
+    if (acc === 'scarf' && !nosc) {
+      const nx = ex - hw * .3, ny = ey + hw * .38; c.save(); c.translate(nx, ny); c.rotate(-.35); c.scale(.82, .82); c.fillStyle = '#d8343c'; c.strokeStyle = o; c.lineWidth = Math.max(1, hw * .035);
+      c.beginPath(); c.roundRect ? c.roundRect(-hw * .3, -hw * .1, hw * .6, hw * .2, hw * .08) : c.rect(-hw * .3, -hw * .1, hw * .6, hw * .2); c.fill(); c.stroke();
+      c.fillStyle = '#f2f2f2'; c.fillRect(-hw * .12, -hw * .1, hw * .07, hw * .2); c.fillRect(hw * .08, -hw * .1, hw * .07, hw * .2);
+      c.fillStyle = '#d8343c'; c.beginPath(); c.moveTo(-hw * .16, hw * .08); c.lineTo(-hw * .02, hw * .08); c.lineTo(-hw * .08, hw * .34); c.lineTo(-hw * .22, hw * .3); c.closePath(); c.fill(); c.stroke(); c.restore();
+    }
+    if (acc === 'glasses') {
+      const R = hw * .17; c.lineWidth = Math.max(1.2, hw * .04); c.strokeStyle = '#2a2230'; c.fillStyle = 'rgba(190,225,255,.28)'; c.beginPath(); c.arc(ex, ey, R, 0, 7); c.fill(); c.stroke();
+      c.beginPath(); c.moveTo(ex - R, ey - R * .1); c.lineTo(ex - hw * .5, ey - hw * .1); c.stroke(); c.beginPath(); c.moveTo(ex + R, ey); c.lineTo(ex + R + hw * .08, ey + R * .2); c.stroke();
+      c.fillStyle = 'rgba(255,255,255,.7)'; c.fillRect(ex - R * .55, ey - R * .6, R * .3, R * .22);
+    }
+    if (acc === 'bow') {
+      const bx = ax - hw * .2, by = ay + hw * .3, w = hw * .2; c.fillStyle = '#ff6fa8'; c.strokeStyle = o; c.lineWidth = Math.max(1, hw * .035);
+      poly2([[bx, by], [bx - w, by - w * .7], [bx - w, by + w * .7]], '#ff6fa8', 1); poly2([[bx, by], [bx + w, by - w * .7], [bx + w, by + w * .7]], '#ff6fa8', 1); c.fillStyle = '#d44a86'; c.beginPath(); c.arc(bx, by, w * .3, 0, 7); c.fill(); c.stroke();
+    }
+    if (acc === 'crown') {
+      const cx = ax + hw * .02, by = ay + hw * .26, w = hw * .24, h = hw * .22;
+      poly2([[cx - w, by], [cx - w, by - h * .7], [cx - w * .5, by - h * .3], [cx, by - h], [cx + w * .5, by - h * .3], [cx + w, by - h * .7], [cx + w, by]], '#f2c230', 1);
+      c.fillStyle = '#d8343c'; c.beginPath(); c.arc(cx, by - h * .35, w * .16, 0, 7); c.fill(); c.fillStyle = '#c8921a'; c.fillRect(cx - w, by - h * .12, w * 2, h * .12);
+    }
+    if (hat) {
+      const cx = ax + hw * .04, by = ay + hw * .3, w = hw * .3;
+      poly2([[cx - w, by], [cx + w * .9, by], [cx + w * .15, by - hw * .38], [cx - w * .1, by - hw * .42]], '#d8343c', 1);
+      c.fillStyle = '#fff'; c.strokeStyle = o; c.beginPath(); c.roundRect ? c.roundRect(cx - w * 1.05, by - hw * .05, w * 2.05, hw * .12, hw * .05) : c.rect(cx - w * 1.05, by - hw * .05, w * 2.05, hw * .12); c.fill(); c.stroke();
+      c.beginPath(); c.arc(cx + w * .2, by - hw * .42, hw * .07, 0, 7); c.fill(); c.stroke();
+    }
+    c.restore();
+  }
+  function drawSprite(a, pp, hat, acc) {
+    const cv = a.cv, r = SC() * DPR_, W = Math.round(BOXW * r), H = Math.round(BOXH * r); if (cv.width !== W) cv.width = W; if (cv.height !== H) cv.height = H;
+    const c = cv.getContext('2d'); c.clearRect(0, 0, W, H); const F = SPM[pp[0]] || SPM.idle, f = F[pp[1] % F.length]; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+    const ox = Math.round((BOXW / 2 - f[4]) * r), oy = Math.round((GRND + f[5] - (f[3] - PADF)) * r);
+    c.drawImage(furAtlas(ST.fur), f[0], f[1], f[2], f[3], ox, oy, Math.round(f[2] * r), Math.round(f[3] * r));
+    if (acc || hat) drawAcc(c, f, r, ox, oy, acc, hat, pp[0] === 'sleep');
+    cv.style.width = BOXW * SC() + 'px'; cv.style.height = BOXH * SC() + 'px';
+  }
+  function spPose(a) {
+    const t = Date.now() - a.st0, T = tick;
+    switch (a.st) {
+      case 'walk': case 'follow': return ['walk', a.f % 8]; case 'run': return ['run', a.f % 8];
+      case 'watch': return ['idle', Math.floor(T / 9) % 2]; case 'purr': return ['idle', [2, 2, 3, 2][Math.floor(T / 6) % 4]];
+      case 'groom': case 'wash': case 'scratch': return ['lick', Math.floor(t / 230) % 4]; case 'yawn': return ['idle', 2];
+      case 'stretch': return ['stretch', Math.min(3, Math.floor(t / 420))]; case 'loaf': return ['sleep', 0]; case 'sleep': return ['sleep', 1 + Math.floor(T / 14) % 3];
+      case 'roll': return ['stretch', [1, 1, 3][Math.floor(T / 6) % 3]]; case 'crouch': return ['pounce', Math.floor(T / 3) % 2]; case 'jump': return ['pounce', Math.min(5, Math.floor(t / 170))];
+      default: return ['idle', Math.floor(T / 4) % 4];
+    }
+  }
   function mkAct(kind) {
     const el = document.createElement('div'); el.className = 'pact'; el.hidden = true; const cv = document.createElement('canvas'); cv.className = 'petcv';
     const bubble = document.createElement('span'); bubble.className = 'pbub'; bubble.hidden = true; const zz = document.createElement('span'); zz.className = 'pzz'; zz.hidden = true; zz.innerHTML = '<b>z</b><b>z</b><b>z</b>';
@@ -363,7 +442,7 @@
     const a = { kind, el, cv, bubble, zz, x: vw() * (kind === 'cat' ? .6 : .3), dir: 1, st: 'idle', until: 0, f: 0, tx: null, away: 0, vis: false, st0: Date.now(), hold: 0, yoff: 0 };
     cv.addEventListener('pointerdown', ev => tap(a, ev)); cv.addEventListener('pointerup', () => { clearTimeout(a.hold); a.petting = false; }); cv.addEventListener('pointercancel', () => { clearTimeout(a.hold); a.petting = false; }); return a;
   }
-  const W_ = a => (a.kind === 'cat' ? GW : PW) * scale(), H_ = a => (a.kind === 'cat' ? GH : PH) * scale();
+  const W_ = a => spr(a) ? BOXW * SC() : (a.kind === 'cat' ? GW : PW) * scale(), H_ = a => spr(a) ? BOXH * SC() : (a.kind === 'cat' ? GH : PH) * scale();
   function setSt(a, s, ms) { a.st = s; a.until = Date.now() + ms; a.f = 0; a.fa = 0; a.st0 = Date.now(); }
   const isPet = a => a.kind === 'cat';
   function say(a, txt, ms) { a.bubble.textContent = txt; a.bubble.hidden = false; a.bubble.classList.remove('pop'); void a.bubble.offsetWidth; a.bubble.classList.add('pop'); clearTimeout(a.bubble._t); a.bubble._t = setTimeout(() => { a.bubble.hidden = true; }, ms || 1500); }
@@ -453,7 +532,7 @@
     const tabs = document.getElementById('tabs'), tabsUp = tabs && tabs.getClientRects().length > 0 && getComputedStyle(tabs).visibility !== 'hidden';
     const rd = document.getElementById('reader'), foot = rd ? rd.querySelector('.rdfoot') : null; let bottom = top + h - 4 - safeB() * .4;
     if (!vv || Math.abs(h - window.innerHeight) < 80) { if (foot && foot.getClientRects().length) bottom = foot.getBoundingClientRect().top - 2; else if (tabsUp && !rd) bottom = tabs.getBoundingClientRect().top - 4; }
-    const gy = isPet(a) ? GND + 3 + DYQ : PG + 2 + DYP, H = isPet(a) ? GH : PH; return bottom - gy * scale() + (H - gy) * 0 - 0;
+    if (spr(a)) return bottom - (GRND + 2) * SC(); const gy = isPet(a) ? GND + 3 + DYQ : PG + 2 + DYP, H = isPet(a) ? GH : PH; return bottom - gy * scale() + (H - gy) * 0 - 0;
   }
   function wanted() {
     if (!ST.on) return false; const md = document.getElementById('modal'); if ((md && !md.hidden) || document.body.classList.contains('navopen')) return false; const rd = document.getElementById('reader'), ed = document.getElementById('ed'), rdv = document.querySelector('#view .read'); const reading = !!(rd || (rdv && !ed)), writing = !!ed;
@@ -475,6 +554,7 @@
   function drawAct(a) {
     const pp = posePick(a); let sig, res;
     const hat = ST.season && new Date().getMonth() === 11 && isPet(a), acc = isPet(a) ? accNow() : null;
+    if (spr(a)) { const sp = spPose(a); sig = ['s', ST.fur, sp[0], sp[1], hat, acc, SC(), DPR_].join('|'); if (a.cv._sig === sig) return; a.cv._sig = sig; drawSprite(a, sp, hat, acc); return; }
     if (isPet(a)) { sig = ['q', ST.species, ST.fur, pp[0], pp[1] % 60, hat, acc, scale()].join('|'); if (a.cv._sig === sig) return; a.cv._sig = sig; res = quadGrid(ST.species, ST.fur, pp[0], pp[1], tickF, { hat, acc }); }
     else { sig = ['p', JSON.stringify(look || {}), pp[0], pp[1] % 60, scale()].join('|'); if (a.cv._sig === sig) return; a.cv._sig = sig; res = personGrid(Object.assign({}, DEFLOOK, look || {}), pp[0], pp[1], tickF); }
     paint(a.cv, res.g, res.pal); a.cv.style.width = res.g.w * unit() + 'px'; a.cv.style.height = res.g.h * unit() + 'px';
@@ -487,7 +567,7 @@
     if (!a.leaving && !(a.tx !== null && (a.tx < 0 || a.tx > vw()))) a.x = Math.max(minX(a), Math.min(maxX(a), a.x));
     if (a.st === 'purr' && tick % 8 === 0) hearts(a, 1);
     a.ty = floorY(a); if (a.y === undefined) a.y = a.ty;
-    a.zz.hidden = a.st !== 'sleep'; a.zz.style.left = (isPet(a) ? 22 : 16) * scale() + 'px'; a.zz.style.top = (isPet(a) ? 14 : 8) * scale() + 'px'; a.bubble.style.left = (W_(a) * .5) + 'px';
+    a.zz.hidden = a.st !== 'sleep'; if (spr(a)) { a.zz.style.left = BOXW * .52 * SC() + 'px'; a.zz.style.top = (GRND - 92) * SC() + 'px'; } else { a.zz.style.left = (isPet(a) ? 22 : 16) * scale() + 'px'; a.zz.style.top = (isPet(a) ? 14 : 8) * scale() + 'px'; } a.bubble.style.left = (W_(a) * .5) + 'px';
     a.bubble.style.top = '0px';
   }
   // per-frame motion: px/second scaled to sprite width, time-based frames, eased vertical glide
@@ -496,11 +576,11 @@
     const e = ENERGY[ST.energy] || 1, now = Date.now(), W = W_(a);
     const moving = a.st === 'walk' || a.st === 'run' || a.st === 'follow';
     if (moving) {
-      let sp = (isPet(a) ? (a.st === 'run' ? 1.7 : 0.6) : (a.st === 'run' ? 1.15 : 0.4)) * W * e; if (a.st === 'follow') sp = 0.95 * W * e;
-      if (REDUCED) sp *= .5;
+      let sp = (isPet(a) ? (a.st === 'run' ? 1.7 : 0.6) : (a.st === 'run' ? 1.15 : 0.4)) * W * e; if (a.st === 'follow') sp = 0.95 * W * e; let sprFps = 0; if (spr(a)) { const L = 160 * SC(); sp = (a.st === 'run' ? 3.0 : a.st === 'follow' ? 1.4 : 1.0) * L * e; }
+      if (REDUCED) sp *= .5; if (spr(a)) sprFps = 8 * sp / ((a.st === 'run' ? 1.8 : .93) * 160 * SC());
       const step = sp * dt;
       if (a.tx !== null) { const d = a.tx - a.x; a.dir = d >= 0 ? 1 : -1; if (Math.abs(d) <= step) { a.x = a.tx; a.tx = null; if (a.leaving) { a.away = now + rnd(3000, 6000); a.fromLeft = a.x < 0; a.el.hidden = true; return; } if (!script) setSt(a, isPet(a) ? pick(['idle', 'idle', 'groom', 'loaf']) : pick(['idle', 'sit']), 3000); else a.st = 'idle'; } else a.x += step * a.dir; }
-      const fps = a.st === 'run' ? 19 : 12.5; a.fa = (a.fa || 0) + dt * fps * (isPet(a) ? 1 : .9); a.f = Math.floor(a.fa);
+      const fps = spr(a) ? sprFps : (a.st === 'run' ? 19 : 12.5); a.fa = (a.fa || 0) + dt * fps * (isPet(a) ? 1 : .9); a.f = Math.floor(a.fa);
       if (!a.leaving && !(a.tx !== null && (a.tx < 0 || a.tx > vw()))) a.x = Math.max(minX(a), Math.min(maxX(a), a.x));
     }
     a.y += (a.ty - a.y) * Math.min(1, dt * 12); if (Math.abs(a.ty - a.y) < .3) a.y = a.ty;
@@ -538,8 +618,9 @@
     apply(o) { Object.assign(ST, o || {}); if (!COATS[ST.species]) ST.species = 'cat'; if (!COATS[ST.species][ST.fur]) ST.fur = Object.keys(COATS[ST.species])[0]; acts.forEach(a => a.cv._sig = ''); lookKey = ''; if (ST.mode === 'pet') { PocketPet.who = ST.name; look = null; traits = {}; } else loadLook(); script = null; scriptAt = Date.now() + 8000; acts.forEach(a => setSt(a, 'idle', 1500)); },
     cfg() { return Object.assign({}, ST); },
     event(n) { if (!acts.length || !wanted()) return; if (n === 'goal') { acts.forEach(a => { if (!a.away) { setSt(a, isPet(a) ? 'jump' : 'cheer', 2600); hearts(a, 2); } }); } },
-    preview(cv, o) { o = o || {}; let r; if (o.kind === 'person') r = personGrid(Object.assign({}, DEFLOOK, o.look || {}), o.pose || 'idle', 0, 0); else r = quadGrid(o.species || 'cat', o.fur || 'ginger', o.pose || 'sit', 0, 0, { hat: false, acc: o.acc || null }); paint(cv, r.g, r.pal); cv.style.width = r.g.w * (o.scale || 3) / K + 'px'; cv.style.height = r.g.h * (o.scale || 3) / K + 'px'; },
+    preview(cv, o) { o = o || {}; let r; if (o.kind === 'person') r = personGrid(Object.assign({}, DEFLOOK, o.look || {}), o.pose || 'idle', 0, 0); else if ((o.species || 'cat') === 'cat' && SPR.ready) { const f = SPM.idle[0], r2 = 2 * (o.scale || 3) / 3 * 1.0, W = Math.round(f[2] * r2 * .6), H = Math.round(f[3] * r2 * .6); cv.width = W + 8; cv.height = H + 8; const c = cv.getContext('2d'); c.clearRect(0, 0, cv.width, cv.height); const q = r2 * .6; c.imageSmoothingQuality = 'high'; c.drawImage(furAtlas(o.fur || 'ginger'), f[0], f[1], f[2], f[3], 4, 4, W, H); if (o.acc) drawAcc(c, f, q, 4, 4, o.acc, false); cv.style.width = (cv.width / 2) + 'px'; cv.style.height = (cv.height / 2) + 'px'; return; } else r = quadGrid(o.species || 'cat', o.fur || 'ginger', o.pose || 'sit', 0, 0, { hat: false, acc: o.acc || null }); paint(cv, r.g, r.pal); cv.style.width = r.g.w * (o.scale || 3) / K + 'px'; cv.style.height = r.g.h * (o.scale || 3) / K + 'px'; },
     stats(h) { HOURS = +h || 0; }, unlocked, ACCS,
+    _set: (st, ms) => { const a = acts.find(x => x.kind === 'cat'); if (a) setSt(a, st, ms || 60000); }, _sprReady: () => SPR.ready,
     _walk: (run) => { const a = acts[0]; if (!a) return; setSt(a, run ? 'run' : 'walk', 6000); a.tx = a.x > vw() / 2 ? a.x - 220 : a.x + 220; },
     _script: n => startScript(n), _acts: () => acts.map(a => ({ k: a.kind, st: a.st, x: Math.round(a.x), away: a.away > Date.now(), hidden: a.el.hidden })), _quad: quadGrid, _person: personGrid, _paint: paint, DEFLOOK
   };

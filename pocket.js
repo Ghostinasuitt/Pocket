@@ -642,11 +642,11 @@ async function fillAppears(a) {
 async function vAsset(id) {
   S.vlist = await kget('voicelist', []);
   const unis = await all('universes'); const a = id ? await get('assets', id) : { id: uid(), type: (S.afilter && S.afilter !== 'all') ? S.afilter : 'character', name: '', summary: '', fields: {}, notes: '', aliases: [], universe_id: null, created: now(), updated: 0, _new: true };
-  setBar(id ? a.name : 'New asset', true); const T = () => TYPES.find(t => t.id === a.type) || TYPES[0];
+  S.allA = await all('assets'); setBar(id ? a.name : 'New asset', true); const T = () => TYPES.find(t => t.id === a.type) || TYPES[0];
   const draw = () => {
     $('#view').innerHTML = `<label>Type</label><select id="at" ${id ? 'disabled' : ''}>${TYPES.map(t => `<option value="${t.id}" ${t.id === a.type ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select>
       <label>Name</label><input type="text" id="an" value="${esc(a.name)}"><label>One-line summary</label><input type="text" id="as" value="${esc(a.summary)}">
-      ${T().fields.map(fl => `<label>${esc(fl.label)}</label><textarea data-f="${fl.id}" style="min-height:60px">${esc((a.fields || {})[fl.id] || '')}</textarea>`).join('')}
+      ${window.PocketGuide && PocketGuide.has(a.type) ? '<div id="guide">' + PocketGuide.html(a, S.allA || [], S.gopen) + '</div>' : T().fields.map(fl => `<label>${esc(fl.label)}</label><textarea data-f="${fl.id}" style="min-height:60px">${esc((a.fields || {})[fl.id] || '')}</textarea>`).join('')}
       ${a.type === 'character' ? `<label>Reading voice (ElevenLabs)</label><select id="atv"><option value="">Same as the narrator</option>${(S.vlist || []).map(v => `<option value="${esc(v.id)}" ${v.id === a.tts ? 'selected' : ''}>${esc(v.name)}</option>`).join('')}</select><div class="mut">${(S.vlist || []).length ? 'Used when you read aloud and this character speaks.' : 'Load your voices first in More, then Reading voice.'}</div>` : ''}
       <div id="appears"></div><label>Notes</label><textarea id="ano">${esc(a.notes || '')}</textarea><label>Universe</label><select id="au"><option value="">None</option>${unis.map(u => `<option value="${u.id}" ${u.id === a.universe_id ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}<option value="__new">＋ New universe…</option></select>
       <label>Picture</label>${a.image ? `<img class="img" src="${a.image}" alt="" style="max-height:220px"><br>` : ''}<input type="file" id="ap" accept="image/*"><div class="mut">Take a photo or pick one. It is shrunk to fit.</div>
@@ -657,10 +657,41 @@ async function vAsset(id) {
     $('#asv').onclick = async () => { collect(); if (!a.name.trim()) return toast('Give it a name first.', true); a.updated = now(); delete a._new; await put('assets', a); toast('Saved'); pop(); };
     $('#apr').onclick = () => { collect(); promptBuilder(a, unis); };
     if (id) fillAppears(a);
+    if (window.PocketGuide && PocketGuide.has(a.type)) guideBind(a, id, draw, collect);
     if (id) $('#adl').onclick = async () => { if (await yes('Delete this asset?', 'Only on this phone. A copy on your laptop is not touched.', 'Delete')) { await del('assets', id); pop(); } };
   };
-  const collect = () => { if ($('#atv')) a.tts = $('#atv').value; a.name = $('#an').value.trim(); a.summary = $('#as').value.trim(); a.notes = $('#ano').value; a.fields = a.fields || {}; $$('[data-f]').forEach(t => { a.fields[t.dataset.f] = t.value; }); const u = $('#au').value; a.universe_id = u && u !== '__new' ? u : (u === '__new' ? a.universe_id : null); };
+  const collect = () => { if ($('#atv')) a.tts = $('#atv').value; a.name = $('#an').value.trim(); a.summary = $('#as').value.trim(); a.notes = $('#ano').value; a.fields = a.fields || {}; if ($('#guide') && window.PocketGuide) PocketGuide.collect($('#guide'), a); else $$('[data-f]').forEach(t => { a.fields[t.dataset.f] = t.value; }); const u = $('#au').value; a.universe_id = u && u !== '__new' ? u : (u === '__new' ? a.universe_id : null); };
   draw();
+}
+
+function guideBind(a, id, draw, collect) {
+  const root = $('#guide'); if (!root) return;
+  const redraw = () => { S.gopen = PocketGuide.openState(root); draw(); };
+  PocketGuide.bind(root, a, S.allA, { redraw, collect, ask, pick: (f, list, done) => {
+    if (!list.length) return toast('No ' + f.label.toLowerCase() + ' to link yet. Make them in Assets first.', true);
+    modal(`<h2>Link ${esc(f.label.toLowerCase())}</h2>${list.map(x => `<div class="lrow tap" data-p="${x.id}"><div class="meta"><div class="t">${esc(x.name)}</div></div></div>`).join('')}<div class="row"><button class="btn" data-a="x">Cancel</button></div>`, (s, close) => { s.onclick = e => { const r = e.target.closest('[data-p]'); if (r) { close(); done(r.dataset.p); } else if (e.target.dataset.a) close(); }; });
+  } });
+  if ($('#gfill')) $('#gfill').onclick = async () => {
+    collect(); if (!a.name.trim()) return toast('Give the character a name first.', true);
+    const ws = []; for (const w0 of await all('works')) { ws.push(await hydrate(w0)); }
+    const mre = mentionRe(a, charParts(S.allA)), sug = PocketGuide.scan(a, ws, mre).filter(x => !x.same);
+    if (!sug.length) return toast('Nothing new found in your stories. Try “Check accuracy” or write more.');
+    modal(`<h2>Found in your stories</h2><p class="mut">Nothing is saved until you accept it.</p>${sug.map((x, i) => `<div class="card"><b>${esc(x.label)}:</b> ${esc(x.value)}${x.differs ? ' <span style="color:var(--bad)">· differs from what you wrote</span>' : ''}<div class="mut" style="font-size:13px">“${esc(x.quote)}” · ${esc(x.work)}${x.ch ? ', ' + esc(x.ch) : ''}</div><div class="row"><button class="btn primary" data-ok="${i}">${x.differs ? 'Replace' : 'Use'}</button><button class="btn" data-no="${i}">Skip</button></div></div>`).join('')}<div class="row"><button class="btn" data-a="x">Done</button></div>`, (s, close) => {
+      s.onclick = e => { const t = e.target; if (t.dataset.ok != null) { const x = sug[+t.dataset.ok]; a.fields = a.fields || {}; a.fields[x.field] = x.value; t.closest('.card').remove(); } else if (t.dataset.no != null) t.closest('.card').remove(); else if (t.dataset.a) { close(); redraw(); } };
+    });
+  };
+  $('#gchk').onclick = async () => {
+    collect(); const ws = []; for (const w0 of await all('works')) ws.push(await hydrate(w0));
+    const mre = mentionRe(a, charParts(S.allA)), sug = a.type === 'character' ? PocketGuide.scan(a, ws, mre).filter(x => x.differs) : [];
+    const rows = sug.map(x => `<div class="card"><b>${esc(x.label)}</b>: your page says “${esc((a.fields || {})[x.field])}”, the story says “${esc(x.value)}”<div class="mut" style="font-size:13px">“${esc(x.quote)}” · ${esc(x.work)}${x.ch ? ', ' + esc(x.ch) : ''}</div></div>`).join('');
+    modal(`<h2>Accuracy check</h2>${rows || '<p>No clashes found by the offline scan.</p>'}<div id="gai"></div><div class="row"><button class="btn primary" id="gaib">Ask the cloud to double-check</button><button class="btn" data-a="x">Close</button></div><p class="mut">The cloud check sends this page and short story excerpts to your own Cloud brain. Off unless you tap it.</p>`, (s, close) => {
+      s.onclick = e => { if (e.target.dataset.a) close(); };
+      $('#gaib', s).onclick = async () => {
+        const f = Object.entries(a.fields || {}).filter(([k, v]) => String(v).trim()).map(([k, v]) => k + ': ' + v).join('\n'); const ctx = []; ws.forEach(w => (w.chapters || []).forEach(c => { const m = (c.text || '').split(/(?<=[.!?])\s+/).filter(x => { mre.lastIndex = 0; return mre.test(x); }).slice(0, 6).join(' '); if (m) ctx.push(m); }));
+        const st = working($('#gai', s), 'Checking'); try { const d = await cloud({ prompt: `${(TYPES.find(t => t.id === a.type) || {}).label || 'Asset'} sheet for ${a.name}:\n${f}\n\nExcerpts from the story:\n${ctx.join('\n').slice(0, 6000)}\n\nList only real contradictions between the sheet and the excerpts, one per line as: field — what the sheet says vs what the story says. If there are none, say "No contradictions."`, context: '', max_tokens: 400 }); st(); $('#gai', s).innerHTML = `<div class="note" style="white-space:pre-wrap">${esc((d.text || '').trim())}</div>`; } catch (er) { st(); $('#gai', s).innerHTML = `<div class="note">${esc(er.message)}</div>`; }
+      };
+    });
+  };
 }
 function promptBuilder(a, unis) {
   const u = unis.find(x => x.id === a.universe_id) || {}, f = a.fields || {};
@@ -955,7 +986,7 @@ function renderResult(r) {
 /* ---------- settings */
 async function vSettings() {
   setBar('More'); const wk = (await all('works')).filter(w => !w.lib); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {}), sm = await kget('startmode', 'resume');
-  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.10.0</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.13.0</span><button class="btn light sm" id="gosync">Sync</button></div></div>
     <div class="sec">Reading</div>
     <div class="mrow tap" id="rst"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reading stats</span>${CHEV}</div>
     <div class="sec">Writing</div>
@@ -974,7 +1005,7 @@ async function vSettings() {
     <div class="card"><h3>Install on your home screen</h3><p class="mut">iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome menu → <b>Install app</b>. After that it opens like a normal app, with no internet needed.</p><button class="btn" id="pst">Ask the phone to keep my data safe</button><div class="mut" id="pstn"></div></div>
     <div class="card"><h3>Safety copies</h3><p class="mut">A copy is made automatically before each sync (last 3 are kept).</p>${bs.map(b => `<div class="row sp"><span class="mut">${new Date(b.at * 1000).toLocaleString()} · ${esc(b.reason)}</span><button class="btn sm" data-rs="${b.id}">Restore</button></div>`).join('') || '<span class="mut">None yet.</span>'}<button class="btn" id="bk" style="margin-top:8px">Make a copy now</button></div>
     <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><div class="row" style="margin-top:8px"><button class="btn" id="cs">Save</button><button class="btn" id="ctest">🩺 Test my AI providers</button></div></div>
-    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.10.0. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
+    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.13.0. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
   $('#nvm').onchange = async e => { NAV.mode = e.target.value; NAV.open = false; await kset('navmode', NAV.mode); navApply(); }; $('#pal').onclick = paletteSheet; $('#pets').onclick = petSheet; $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#srch').onclick = searchSheet; $('#bku').onclick = backupSheet;
   $('#gosync').onclick = () => show('sync'); $('#rst').onclick = () => nav(vStats); $('#smd').onchange = e => kset('startmode', e.target.value);
   $('#th').onchange = async e => { await kset('theme', e.target.value); applyTheme(e.target.value); }; $('#rt').onchange = e => { S.rate = parseFloat(e.target.value); kset('rate', S.rate); };
@@ -1663,7 +1694,7 @@ function providerHint(e) {
 }
 
 /* ---------- update check */
-const APP_VERSION = '1.10.0';
+const APP_VERSION = '1.13.0';
 const vnum = v => String(v).split('.').map(n => parseInt(n, 10) || 0), newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function reloadFresh() { try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { } try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { } location.reload(); }
 function updateSheet() {
