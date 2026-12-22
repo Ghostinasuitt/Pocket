@@ -617,11 +617,11 @@ async function vAssets() {
   setBar('Assets'); const list = sortNew(await all('assets')), unis = await all('universes'); const f = S.afilter || 'all';
   const rows = list.filter(a => f === 'all' || a.type === f), label = f === 'all' ? 'All assets' : (TYPES.find(t => t.id === f) || {}).label || f;
   const rail = [{ id: 'all' }].concat(TYPES).map(t => `<button class="${f === t.id ? 'on' : ''}" data-f="${t.id}"><svg class="ic" viewBox="0 0 24 24">${AICON[t.id] || AICON.detail}</svg><span>${esc(ASHORT[t.id] || t.label)}</span></button>`).join('');
-  $('#view').innerHTML = `<div class="split"><nav class="rail2">${rail}</nav><section class="panel"><div class="ph">${esc(label)}</div><button class="btn sm" id="scanall" style="margin:0 0 10px">✨ Find assets in my stories</button>`
+  $('#view').innerHTML = `<div class="split"><nav class="rail2">${rail}</nav><section class="panel"><div class="ph">${esc(label)}</div><div class="row" style="margin:0 0 10px"><button class="btn sm" id="genb">✨ Generate</button><button class="btn sm" id="scanall">🔍 Find in my stories</button></div>`
     + (rows.map(a => `<div class="lrow tap" data-a="${a.id}">${a.image ? `<img class="thumb" src="${a.image}" alt="">` : '<div class="thumb"></div>'}<div class="meta"><div class="t">${esc(a.name)}</div><div class="m">${esc((TYPES.find(t => t.id === a.type) || {}).label || a.type)}${a.universe_id ? ' · ' + esc((unis.find(u => u.id === a.universe_id) || {}).name || '') : ''}<span data-use="${a.id}"></span></div></div></div>`).join('') || '<p class="mut">No assets here yet. Make a character, place, creature, gadget, weapon, group or plain detail, with a photo if you like.</p>')
     + '</section></div><button class="fab" id="newa" aria-label="New asset"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>';
   $$('[data-f]').forEach(b => b.onclick = () => { S.afilter = b.dataset.f; vAssets(); }); $$('[data-a]').forEach(c => c.onclick = () => nav(() => vAsset(c.dataset.a)));
-  $('#newa').onclick = () => nav(() => vAsset(null)); $('#scanall').onclick = scanAllSheet;
+  $('#newa').onclick = () => nav(() => vAsset(null)); $('#scanall').onclick = scanAllSheet; $('#genb').onclick = () => genSheet({ type: f !== 'all' ? f : 'character' });
   all('works').then(ws => { const ps = charParts(list); rows.forEach(a => { const u = usageFor(a, ws, ps), el = $(`[data-use="${a.id}"]`); if (el) el.textContent = u.length ? ' · in ' + u.length + ' stor' + (u.length > 1 ? 'ies' : 'y') : ' · not used yet'; }); });
   writeSeg('assets');
 }
@@ -667,10 +667,20 @@ async function vAsset(id) {
 function guideBind(a, id, draw, collect) {
   const root = $('#guide'); if (!root) return;
   const redraw = () => { S.gopen = PocketGuide.openState(root); draw(); };
-  PocketGuide.bind(root, a, S.allA, { redraw, collect, ask, pick: (f, list, done) => {
+  PocketGuide.bind(root, a, S.allA, { redraw, collect, ask, reroll: async sid => { collect(); const sec = PocketGuide.SEC[a.type].find(x => x.id === sid), pf = Object.assign({ genre: 'fantasy', tone: 'neutral', detail: 'full', ac: true }, await kget('genprefs', {})), g = PocketGen.G({ type: a.type, name: a.name, genre: pf.genre, tone: pf.tone, detail: 'full', anticliche: pf.ac, prompt: a.summary || '', assets: S.allA.filter(x => x.id !== a.id), selfId: a.id, seed: Date.now() }); const n = PocketGen.applyTo(a, g, { reroll: true, only: sec.f.map(f => f.id) }); toast(n ? 'Re-rolled ' + n + ' field' + (n > 1 ? 's' : '') + ' (yours are untouched)' : 'Everything there is yours, so nothing changed.'); redraw(); }, pick: (f, list, done) => {
     if (!list.length) return toast('No ' + f.label.toLowerCase() + ' to link yet. Make them in Assets first.', true);
     modal(`<h2>Link ${esc(f.label.toLowerCase())}</h2>${list.map(x => `<div class="lrow tap" data-p="${x.id}"><div class="meta"><div class="t">${esc(x.name)}</div></div></div>`).join('')}<div class="row"><button class="btn" data-a="x">Cancel</button></div>`, (s, close) => { s.onclick = e => { const r = e.target.closest('[data-p]'); if (r) { close(); done(r.dataset.p); } else if (e.target.dataset.a) close(); }; });
   } });
+
+  if ($('#ggen')) $('#ggen').onclick = async () => {
+    collect(); const pf = Object.assign({ genre: 'fantasy', tone: 'neutral', detail: 'full', ac: true }, await kget('genprefs', {})), g = PocketGen.G({ type: a.type, name: a.name.trim(), genre: pf.genre, tone: pf.tone, detail: pf.detail, anticliche: pf.ac, prompt: a.summary || '', assets: S.allA.filter(x => x.id !== a.id), selfId: a.id, seed: Date.now() });
+    const n = PocketGen.applyTo(a, g, { usedColors: S.allA.filter(x => x.type === 'character' && x.color && x.id !== a.id).map(x => x.color), pal: PocketGuide.PAL }); const bad = PocketGen.coherence(a, S.allA);
+    toast(n ? 'Filled ' + n + ' empty field' + (n > 1 ? 's' : '') + ' (yours were kept)' + (bad.length ? '. ' + bad.length + ' thing to check' : '') : 'Nothing empty to fill.'); redraw();
+  };
+  if ($('#gpol')) $('#gpol').onclick = async () => {
+    collect(); const pp = PocketGen.polishPrompt(a); if (!pp.ids.length) return toast('No auto-written fields to polish.', true);
+    const st = () => { }; toast('Polishing… this can take up to a minute'); try { const d = await cloud({ prompt: pp.prompt, context: '', max_tokens: 900 }); st(); const m = PocketGen.parsePolish(d.text, pp.ids); const ks = Object.keys(m); ks.forEach(k => { a.fields[k] = m[k]; a.gen[k] = m[k]; }); toast(ks.length ? 'Polished ' + ks.length + ' field' + (ks.length > 1 ? 's' : '') : 'The cloud sent nothing usable.', !ks.length); redraw(); } catch (er) { st(); toast(er.message, true); }
+  };
   if ($('#gfill')) $('#gfill').onclick = async () => {
     collect(); if (!a.name.trim()) return toast('Give the character a name first.', true);
     const ws = []; for (const w0 of await all('works')) { ws.push(await hydrate(w0)); }
@@ -684,7 +694,8 @@ function guideBind(a, id, draw, collect) {
     collect(); const ws = []; for (const w0 of await all('works')) ws.push(await hydrate(w0));
     const mre = mentionRe(a, charParts(S.allA)), sug = a.type === 'character' ? PocketGuide.scan(a, ws, mre).filter(x => x.differs) : [];
     const rows = sug.map(x => `<div class="card"><b>${esc(x.label)}</b>: your page says “${esc((a.fields || {})[x.field])}”, the story says “${esc(x.value)}”<div class="mut" style="font-size:13px">“${esc(x.quote)}” · ${esc(x.work)}${x.ch ? ', ' + esc(x.ch) : ''}</div></div>`).join('');
-    modal(`<h2>Accuracy check</h2>${rows || '<p>No clashes found by the offline scan.</p>'}<div id="gai"></div><div class="row"><button class="btn primary" id="gaib">Ask the cloud to double-check</button><button class="btn" data-a="x">Close</button></div><p class="mut">The cloud check sends this page and short story excerpts to your own Cloud brain. Off unless you tap it.</p>`, (s, close) => {
+    const coh = PocketGen.coherence(a, S.allA).map(m => `<div class="card">⚠ ${esc(m)}</div>`).join('');
+    modal(`<h2>Accuracy check</h2>${coh}${rows || (coh ? '' : '<p>No clashes found by the offline scan.</p>')}<div id="gai"></div><div class="row"><button class="btn primary" id="gaib">Ask the cloud to double-check</button><button class="btn" data-a="x">Close</button></div><p class="mut">The cloud check sends this page and short story excerpts to your own Cloud brain. Off unless you tap it.</p>`, (s, close) => {
       s.onclick = e => { if (e.target.dataset.a) close(); };
       $('#gaib', s).onclick = async () => {
         const f = Object.entries(a.fields || {}).filter(([k, v]) => String(v).trim()).map(([k, v]) => k + ': ' + v).join('\n'); const ctx = []; ws.forEach(w => (w.chapters || []).forEach(c => { const m = (c.text || '').split(/(?<=[.!?])\s+/).filter(x => { mre.lastIndex = 0; return mre.test(x); }).slice(0, 6).join(' '); if (m) ctx.push(m); }));
@@ -692,6 +703,32 @@ function guideBind(a, id, draw, collect) {
       };
     });
   };
+}
+
+/* ---------- asset generator (offline; no AI model needed) */
+async function genSheet(pre) {
+  pre = pre || {}; const unis = await all('universes'), assets = await all('assets'), pf = Object.assign({ genre: 'fantasy', tone: 'neutral', detail: 'full', ac: true, universe: '' }, await kget('genprefs', {}));
+  const G = PocketGen, opt = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(l)}</option>`).join('');
+  modal(`<h2>✨ Generate</h2><label>What to make</label><select id="gt">${TYPES.map(t => `<option value="${t.id}" ${t.id === (pre.type || 'character') ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}<optgroup label="Bundles (linked together)"><option value="b:village">Village: place, leader, group, creature</option><option value="b:faction">Faction with base, leader and rival</option><option value="b:party">Hero party: 3 linked characters</option></optgroup></select>
+    <label>One line (optional)</label><input type="text" id="gp" placeholder="a cynical dwarf blacksmith who owes a debt" value="${esc(pre.prompt || '')}"><label>Name (optional)</label><input type="text" id="gn" value="${esc(pre.name || '')}">
+    <div class="row"><div style="flex:1"><label>Genre</label><select id="gg">${opt(G.GENRES, pf.genre)}</select></div><div style="flex:1"><label>Tone</label><select id="gto">${opt({ neutral: 'Balanced', grim: 'Grim', light: 'Light' }, pf.tone)}</select></div></div>
+    <div class="row"><div style="flex:1"><label>Detail</label><select id="gd">${opt({ full: 'Full page', short: 'Key fields only' }, pf.detail)}</select></div><div style="flex:1"><label>Universe</label><select id="gu"><option value="">None</option>${unis.map(u => `<option value="${u.id}" ${u.id === pf.universe ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select></div></div>
+    <label class="crow"><input type="checkbox" id="gac" ${pf.ac ? 'checked' : ''}> Avoid clichés</label><div class="mut">Works offline from word banks. It links to assets you already have. Nothing is sent anywhere.</div>
+    <div id="gr"></div><div class="row"><button class="btn primary" id="gmk">Make it</button><button class="btn" id="g3">3 ideas</button><button class="btn" id="gsu">🎲 Surprise me</button><button class="btn" data-a="x">Cancel</button></div>`, (s, close) => {
+    const opts = () => ({ genre: $('#gg', s).value, tone: $('#gto', s).value, detail: $('#gd', s).value, anticliche: $('#gac', s).checked, universe: $('#gu', s).value || null, prompt: $('#gp', s).value, name: $('#gn', s).value.trim(), assets, selfId: null });
+    const save = () => kset('genprefs', { genre: $('#gg', s).value, tone: $('#gto', s).value, detail: $('#gd', s).value, ac: $('#gac', s).checked, universe: $('#gu', s).value });
+    const used = () => assets.filter(a => a.type === 'character' && a.color).map(a => a.color);
+    const make = async (seed, nm) => {
+      save(); const t = $('#gt', s).value, o = opts(); if (nm) o.name = nm; o.seed = seed || Date.now();
+      let made;
+      if (t.startsWith('b:')) made = G.bundle(t.slice(2), o, uid); else { const g = G.G(Object.assign({ type: t }, o)), a = { id: uid(), type: t, name: '', summary: '', fields: {}, notes: '', aliases: [], universe_id: o.universe, created: now(), updated: now(), links: {}, gen: {} }; G.applyTo(a, g, { usedColors: used(), pal: PocketGuide.PAL }); made = [a]; }
+      for (const a of made) { if (a.type === 'character' && !a.color) a.color = PocketGuide.PAL[Math.floor(Math.random() * PocketGuide.PAL.length)]; await put('assets', a); }
+      close(); if (pre.stay) { toast((made.length > 1 ? made.length + ' assets' : '“' + made[0].name + '”') + ' created. Find ' + (made.length > 1 ? 'them' : 'it') + ' in Assets.'); } else nav(() => vAsset(made[0].id));
+    };
+    $('#gmk', s).onclick = () => make(); $('#gsu', s).onclick = () => { $('#gp', s).value = ''; $('#gn', s).value = ''; make(); };
+    $('#g3', s).onclick = () => { const t = $('#gt', s).value; if (t.startsWith('b:')) return toast('Bundles are made in one go. Tap “Make it”.'); const cs = G.concepts(Object.assign({ type: t }, opts(), { seed: Date.now() })); $('#gr', s).innerHTML = cs.map((c, i) => `<div class="card"><b>${esc(c.name)}</b><div class="mut">${esc(c.summary)}</div><div class="row"><button class="btn primary" data-pick="${i}">Use this</button></div></div>`).join(''); $('#gr', s).onclick = e => { const b = e.target.closest('[data-pick]'); if (b) { const c = cs[+b.dataset.pick]; make(c.seed, c.name); } }; };
+    s.addEventListener('click', e => { if (e.target.dataset.a === 'x') close(); });
+  });
 }
 function promptBuilder(a, unis) {
   const u = unis.find(x => x.id === a.universe_id) || {}, f = a.fields || {};
@@ -986,7 +1023,7 @@ function renderResult(r) {
 /* ---------- settings */
 async function vSettings() {
   setBar('More'); const wk = (await all('works')).filter(w => !w.lib); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {}), sm = await kget('startmode', 'resume');
-  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.13.0</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.14.0</span><button class="btn light sm" id="gosync">Sync</button></div></div>
     <div class="sec">Reading</div>
     <div class="mrow tap" id="rst"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reading stats</span>${CHEV}</div>
     <div class="sec">Writing</div>
@@ -1005,7 +1042,7 @@ async function vSettings() {
     <div class="card"><h3>Install on your home screen</h3><p class="mut">iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome menu → <b>Install app</b>. After that it opens like a normal app, with no internet needed.</p><button class="btn" id="pst">Ask the phone to keep my data safe</button><div class="mut" id="pstn"></div></div>
     <div class="card"><h3>Safety copies</h3><p class="mut">A copy is made automatically before each sync (last 3 are kept).</p>${bs.map(b => `<div class="row sp"><span class="mut">${new Date(b.at * 1000).toLocaleString()} · ${esc(b.reason)}</span><button class="btn sm" data-rs="${b.id}">Restore</button></div>`).join('') || '<span class="mut">None yet.</span>'}<button class="btn" id="bk" style="margin-top:8px">Make a copy now</button></div>
     <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><div class="row" style="margin-top:8px"><button class="btn" id="cs">Save</button><button class="btn" id="ctest">🩺 Test my AI providers</button></div></div>
-    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.13.0. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
+    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.14.0. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
   $('#nvm').onchange = async e => { NAV.mode = e.target.value; NAV.open = false; await kset('navmode', NAV.mode); navApply(); }; $('#pal').onclick = paletteSheet; $('#pets').onclick = petSheet; $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#srch').onclick = searchSheet; $('#bku').onclick = backupSheet;
   $('#gosync').onclick = () => show('sync'); $('#rst').onclick = () => nav(vStats); $('#smd').onchange = e => kset('startmode', e.target.value);
   $('#th').onchange = async e => { await kset('theme', e.target.value); applyTheme(e.target.value); }; $('#rt').onchange = e => { S.rate = parseFloat(e.target.value); kset('rate', S.rate); };
@@ -1259,13 +1296,14 @@ function openReader(w, startIdx, startRatio) {
     if (!root || !sel || sel.isCollapsed || q.length < 2 || q.length > 600) { if (b) b.remove(); return; }
     if (!b) { b = document.createElement('div'); b.id = 'rsel'; el.appendChild(b); }
     const one = q.split(' ').length <= 2;
-    b.innerHTML = '<button id="rs1">🖍 Highlight</button><button id="rs2">📝 Note</button>' + (one ? '<button id="rs3">📖 Define</button>' : '') + '<button id="rs4">Copy</button>';
+    b.innerHTML = '<button id="rs1">🖍 Highlight</button><button id="rs2">📝 Note</button>' + (one ? '<button id="rs3">📖 Define</button>' : '') + '<button id="rs5">＋ Asset</button><button id="rs4">Copy</button>';
     const r = sel.getRangeAt(0).getBoundingClientRect(), bw = b.offsetWidth || 260; b.style.left = Math.max(8, Math.min(window.innerWidth - bw - 8, r.left + r.width / 2 - bw / 2)) + 'px'; b.style.top = Math.max(70, r.top - 52) + 'px';
     b.querySelectorAll('button').forEach(x => { x.onmousedown = x.ontouchstart = ev => ev.preventDefault(); });
     const mark = async note => { w.marks = w.marks || []; w.marks.push({ id: uid(), kind: 'highlight', c: w.chapters[+root.dataset.ci].id, quote: q, note: note || '', at: now() }); await (w.lib ? putLib(w) : saveWork(w, false)); sel.removeAllRanges(); b.remove(); try { hlQuote(root, q, 'hlt', false); } catch (e) { } toast(note ? 'Note saved' : 'Highlighted'); };
     $('#rs1', b).onclick = () => mark('');
     $('#rs2', b).onclick = async () => { const n = await ask('Note', 'Your note on “' + (q.length > 40 ? q.slice(0, 40) + '…' : q) + '”', '', true); if (n) mark(n); };
     if ($('#rs3', b)) $('#rs3', b).onclick = () => { const wd = q.replace(/[^\p{L}'’-]/gu, ''); sel.removeAllRanges(); b.remove(); defineWord(wd); };
+    $('#rs5', b).onclick = () => { const pe = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement), para = pe && pe.closest ? (pe.closest('p,div') || {}).textContent || '' : ''; sel.removeAllRanges(); b.remove(); genSheet({ name: q.split(' ').length <= 4 ? q : '', prompt: para.slice(0, 300), stay: true }); };
     $('#rs4', b).onclick = () => { try { navigator.clipboard.writeText(q); toast('Copied'); } catch (e) { } sel.removeAllRanges(); b.remove(); };
   }, 260); };
   document.addEventListener('selectionchange', selFn);
@@ -1694,7 +1732,7 @@ function providerHint(e) {
 }
 
 /* ---------- update check */
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.14.0';
 const vnum = v => String(v).split('.').map(n => parseInt(n, 10) || 0), newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function reloadFresh() { try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { } try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { } location.reload(); }
 function updateSheet() {

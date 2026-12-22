@@ -63,7 +63,7 @@
   function progress(a, sec) { const fs = sec ? sec.f : allF(a); const n = fs.filter(f => f.kind !== 'color' && filled(a, f)).length, t = fs.filter(f => f.kind !== 'color').length; return { n, t, pct: t ? Math.round(100 * n / t) : 0 }; }
   function ring(p) { const c = 2 * Math.PI * 15; return `<svg width="38" height="38" viewBox="0 0 38 38" style="flex:none"><circle cx="19" cy="19" r="15" fill="none" stroke="var(--card2)" stroke-width="4"/><circle cx="19" cy="19" r="15" fill="none" stroke="var(--acc)" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(c * p / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 19 19)"/></svg>`; }
   function fieldHtml(a, f, assets) {
-    const v = val(a, f), lab = `<label>${esc(f.label)}${f.secret ? ' <span class="mut">· hidden from the “reveal” text</span>' : ''}</label>`;
+    const v = val(a, f), au = a.gen && (f.kind === 'link' ? a.gen['L:' + f.id] === JSON.stringify(v) && v.length : f.kind === 'mbti' ? a.gen.mbti === v && v : a.gen[f.id] != null && a.gen[f.id] === v), lab = `<label>${esc(f.label)}${au ? ' <span class="mut" style="font-weight:400">· auto</span>' : ''}${f.secret ? ' <span class="mut">· hidden from the “reveal” text</span>' : ''}</label>`;
     if (f.kind === 'text') return `${lab}<textarea data-f="${f.id}" style="min-height:58px">${esc(v)}</textarea>`;
     if (f.kind === 'mbti') return `${lab}<div class="row" id="gmb">${MB.map((p, i) => `<div style="display:flex;flex-direction:column;gap:6px">${p.map(ch => `<button class="chip ${String(v)[i] === ch ? 'on' : ''}" style="padding:8px 16px" data-mb="${i}${ch}">${ch}</button>`).join('')}</div>`).join('')}<div class="mut" style="align-self:center;font-size:20px;font-weight:700;margin-left:6px">${esc(String(v).padEnd(4, '·'))}</div></div>`;
     if (f.kind === 'temper') return `${lab}<div class="row" style="flex-wrap:wrap">${TEMPER.map(t => `<button class="chip ${v.includes(t) ? 'on' : ''}" style="padding:8px 14px" data-tm="${t}">${t}</button>`).join('')}</div>`;
@@ -74,14 +74,15 @@
   function html(a, assets, open) {
     const cus = a.custom || [];
     return `<div class="card" style="display:flex;align-items:center;gap:12px">${ring(progress(a).pct)}<div><b>${progress(a).pct}% complete</b><div class="mut" style="font-size:13px">${progress(a).n} of ${progress(a).t} fields filled</div></div></div>
-    <div class="row">${a.type === 'character' ? '<button class="btn" id="gfill">🔎 Fill from story</button>' : ''}<button class="btn" id="gchk">✅ Check accuracy</button></div>`
-      + secs(a).map((s, si) => { const p = progress(a, s); return `<details class="gsec" data-s="${s.id}" ${open && open[s.id] === false ? '' : (open && open[s.id] ? 'open' : (si === 0 ? 'open' : ''))}><summary style="display:flex;align-items:center;font-weight:700;padding:14px 0;border-bottom:1px solid var(--line);list-style:none"><span style="flex:1">${s.title}</span><span class="mut" style="font-weight:400;font-size:13px">${p.n} of ${p.t}</span></summary>
+    <div class="row"><button class="btn" id="ggen">✨ Generate empty fields</button><button class="btn" id="gpol">✨ Polish with AI</button></div><div class="row">${a.type === 'character' ? '<button class="btn" id="gfill">🔎 Fill from story</button>' : ''}<button class="btn" id="gchk">✅ Check accuracy</button></div>`
+      + secs(a).map((s, si) => { const p = progress(a, s); return `<details class="gsec" data-s="${s.id}" ${open && open[s.id] === false ? '' : (open && open[s.id] ? 'open' : (si === 0 ? 'open' : ''))}><summary style="display:flex;align-items:center;font-weight:700;padding:14px 0;border-bottom:1px solid var(--line);list-style:none"><span style="flex:1">${s.title}</span><span class="mut" style="font-weight:400;font-size:13px">${p.n} of ${p.t}</span><button class="chip" data-rr="${s.id}" aria-label="Re-roll this section" style="padding:2px 10px;margin-left:10px;font-size:14px">↻</button></summary>
         ${s.f.map(f => fieldHtml(a, f, assets)).join('')}
         ${cus.filter(c => c.s === s.id).map(c => `<label>${esc(c.label)} <b class="mut" data-cdel="${c.id}">remove</b></label><input type="text" data-c="${c.id}" value="${esc(c.value)}">`).join('')}
         <div style="margin:10px 0 4px"><button class="chip" style="padding:6px 14px;font-size:14px" data-cadd="${s.id}">＋ add field</button></div></details>`; }).join('');
   }
   function bind(root, a, assets, o) {
     const redraw = () => o.redraw();
+    root.querySelectorAll('[data-rr]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); o.reroll(b.dataset.rr); });
     root.querySelectorAll('[data-mb]').forEach(b => b.onclick = () => { o.collect(); const i = +b.dataset.mb[0], ch = b.dataset.mb[1]; const s = (a.mbti || '').padEnd(4, ' ').split(''); s[i] = s[i] === ch ? ' ' : ch; a.mbti = s.join('').replace(/\s+$/, ''); redraw(); });
     root.querySelectorAll('[data-tm]').forEach(b => b.onclick = () => { o.collect(); const t = b.dataset.tm; a.temper = (a.temper || []).includes(t) ? a.temper.filter(x => x !== t) : (a.temper || []).concat(t).slice(-2); redraw(); });
     root.querySelectorAll('[data-col]').forEach(b => b.onclick = () => { o.collect(); a.color = b.dataset.col; redraw(); });
