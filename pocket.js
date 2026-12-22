@@ -667,7 +667,7 @@ async function vAsset(id) {
 function guideBind(a, id, draw, collect) {
   const root = $('#guide'); if (!root) return;
   const redraw = () => { S.gopen = PocketGuide.openState(root); draw(); };
-  PocketGuide.bind(root, a, S.allA, { redraw, collect, ask, reroll: async sid => { collect(); const sec = PocketGuide.SEC[a.type].find(x => x.id === sid), pf = Object.assign({ genre: 'fantasy', tone: 'neutral', detail: 'full', ac: true }, await kget('genprefs', {})), g = PocketGen.G({ type: a.type, name: a.name, genre: pf.genre, tone: pf.tone, detail: 'full', anticliche: pf.ac, prompt: a.summary || '', assets: S.allA.filter(x => x.id !== a.id), selfId: a.id, seed: Date.now() }); const n = PocketGen.applyTo(a, g, { reroll: true, only: sec.f.map(f => f.id) }); toast(n ? 'Re-rolled ' + n + ' field' + (n > 1 ? 's' : '') + ' (yours are untouched)' : 'Everything there is yours, so nothing changed.'); redraw(); }, pick: (f, list, done) => {
+  PocketGuide.bind(root, a, S.allA, { redraw, collect, ask, addChange: () => { const fs = PocketGuide.allF(a).filter(f => f.kind === 'line' || f.kind === 'text'); modal(`<h2>Add a change</h2><label>From chapter</label><input type="number" id="chn" min="1" value="2"><label>What changes</label><select id="chf">${fs.map(f => `<option value="${f.id}">${esc(f.label)}</option>`).join('')}</select><label>New value</label><input type="text" id="chv"><div class="row" style="margin-top:12px"><button class="btn primary" id="chok">Add</button><button class="btn" data-a="x">Cancel</button></div>`, (s, close) => { s.onclick = e => { if (e.target.dataset.a) close(); }; $('#chok', s).onclick = () => { const v = $('#chv', s).value.trim(); if (!v) return toast('Type the new value.', true); a.changes = (a.changes || []).concat({ id: uid(), ch: Math.max(1, +$('#chn', s).value || 1), field: $('#chf', s).value, value: v }); close(); redraw(); }; }); }, reroll: async sid => { collect(); const sec = PocketGuide.SEC[a.type].find(x => x.id === sid), pf = Object.assign({ genre: 'fantasy', tone: 'neutral', detail: 'full', ac: true }, await kget('genprefs', {})), g = PocketGen.G({ type: a.type, name: a.name, genre: pf.genre, tone: pf.tone, detail: 'full', anticliche: pf.ac, prompt: a.summary || '', assets: S.allA.filter(x => x.id !== a.id), selfId: a.id, seed: Date.now() }); const n = PocketGen.applyTo(a, g, { reroll: true, only: sec.f.map(f => f.id) }); toast(n ? 'Re-rolled ' + n + ' field' + (n > 1 ? 's' : '') + ' (yours are untouched)' : 'Everything there is yours, so nothing changed.'); redraw(); }, pick: (f, list, done) => {
     if (!list.length) return toast('No ' + f.label.toLowerCase() + ' to link yet. Make them in Assets first.', true);
     modal(`<h2>Link ${esc(f.label.toLowerCase())}</h2>${list.map(x => `<div class="lrow tap" data-p="${x.id}"><div class="meta"><div class="t">${esc(x.name)}</div></div></div>`).join('')}<div class="row"><button class="btn" data-a="x">Cancel</button></div>`, (s, close) => { s.onclick = e => { const r = e.target.closest('[data-p]'); if (r) { close(); done(r.dataset.p); } else if (e.target.dataset.a) close(); }; });
   } });
@@ -859,11 +859,23 @@ async function vLab() {
   $$('[data-lx]').forEach(b => b.onclick = async () => { if (!await yes('Delete this style?', 'Stories using it go back to no learned style.', 'Delete')) return; await kset('styles', st.filter(x => x.id !== b.dataset.lx)); vLab(); });
 }
 async function buildCtx(w, c, castIds, cap) {
-  const idx = c ? w.chapters.indexOf(c) : w.chapters.length, all_ = await all('assets'), ids = castIds || w.links || [];
+  const idx = c ? w.chapters.indexOf(c) : w.chapters.length, all_ = await all('assets'); let ids = castIds || (w.links || []).slice();
+  if (!castIds) { const ps = charParts(all_), txt = (c ? c.text || '' : '') + ' ' + w.chapters.slice(Math.max(0, idx - 1), Math.max(0, idx)).map(x => x.text || '').join(' '); all_.forEach(a => { if (!ids.includes(a.id)) { const re = mentionRe(a, ps); if (re) { re.lastIndex = 0; if (re.test(txt)) ids.push(a.id); } } }); }
+  const lim = cap || 2800;
   return { style: await styleFor(w), bible: w.bible || w.request || '',
     summary: w.chapters.slice(0, Math.max(0, idx)).map((x, i) => `Ch ${i + 1} ${x.title}: ${x.summary || (x.text || '').slice(0, 400)}`).join('\n'),
     recent: c ? (c.text || '').slice(-3000) : '',
-    assets: all_.filter(a => ids.indexOf(a.id) >= 0).map(a => `${a.name}${(a.aliases || []).length ? ' aka ' + a.aliases.slice(0, 3).join('/') : ''} (${a.type}): ${a.summary || ''} ${['age', 'appearance', 'abilities', 'power', 'relationships', 'goals'].map(k => a.fields && a.fields[k] ? k + ': ' + a.fields[k] : '').filter(Boolean).join('; ')}`.trim()).join('\n').slice(0, cap || 1500) };
+    assets: all_.filter(a => ids.indexOf(a.id) >= 0).map(a => window.PocketGuide ? PocketGuide.facts(a, all_, idx, 700) : a.name).join('\n').slice(0, lim) };
+}
+
+/* contradictions between the asset pages and one chapter (offline) */
+function assetChecks(w, c, assets) {
+  const idx = w.chapters.indexOf(c), ps = charParts(assets), out = [];
+  assets.filter(a => a.type === 'character').forEach(a => {
+    const e = PocketGuide.effective(a, idx), re = mentionRe(e, ps); if (!re) return;
+    PocketGuide.scan(e, [{ title: w.title, chapters: [{ title: c.title, text: c.text }] }], re).filter(x => x.differs).forEach(x => out.push({ msg: `${a.name}: the page says ${x.label.toLowerCase()} is “${(e.fields || {})[x.field]}”, but this chapter says “${x.value}”.`, quote: x.quote, hint: `Use “${(e.fields || {})[x.field]}” as on ${a.name}’s page`, auto: '', asset: { id: a.id, field: x.field, value: x.value, label: x.label, ch: idx + 1 } }));
+  });
+  return out;
 }
 function viaText(d) { return d.switched ? `${d.provider} (after ${(d.tried || []).map(t => t.name).join(', ')} failed)` : d.provider; }
 function splitIdeas(t) { const x = String(t || '').replace(/\s+/g, ' ').trim(), m = x.match(/\d[.)]\s.+?(?=\s\d[.)]\s|$)/g); return m && m.length >= 2 ? m.map(s => s.replace(/^\d[.)]\s/, '').trim()) : (x ? [x] : []); }
@@ -1023,7 +1035,7 @@ function renderResult(r) {
 /* ---------- settings */
 async function vSettings() {
   setBar('More'); const wk = (await all('works')).filter(w => !w.lib); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {}), sm = await kget('startmode', 'resume');
-  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.14.0</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.15.0</span><button class="btn light sm" id="gosync">Sync</button></div></div>
     <div class="sec">Reading</div>
     <div class="mrow tap" id="rst"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reading stats</span>${CHEV}</div>
     <div class="sec">Writing</div>
@@ -1042,7 +1054,7 @@ async function vSettings() {
     <div class="card"><h3>Install on your home screen</h3><p class="mut">iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome menu → <b>Install app</b>. After that it opens like a normal app, with no internet needed.</p><button class="btn" id="pst">Ask the phone to keep my data safe</button><div class="mut" id="pstn"></div></div>
     <div class="card"><h3>Safety copies</h3><p class="mut">A copy is made automatically before each sync (last 3 are kept).</p>${bs.map(b => `<div class="row sp"><span class="mut">${new Date(b.at * 1000).toLocaleString()} · ${esc(b.reason)}</span><button class="btn sm" data-rs="${b.id}">Restore</button></div>`).join('') || '<span class="mut">None yet.</span>'}<button class="btn" id="bk" style="margin-top:8px">Make a copy now</button></div>
     <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><div class="row" style="margin-top:8px"><button class="btn" id="cs">Save</button><button class="btn" id="ctest">🩺 Test my AI providers</button></div></div>
-    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.14.0. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
+    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.15.0. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
   $('#nvm').onchange = async e => { NAV.mode = e.target.value; NAV.open = false; await kset('navmode', NAV.mode); navApply(); }; $('#pal').onclick = paletteSheet; $('#pets').onclick = petSheet; $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#srch').onclick = searchSheet; $('#bku').onclick = backupSheet;
   $('#gosync').onclick = () => show('sync'); $('#rst').onclick = () => nav(vStats); $('#smd').onchange = e => kset('startmode', e.target.value);
   $('#th').onchange = async e => { await kset('theme', e.target.value); applyTheme(e.target.value); }; $('#rt').onchange = e => { S.rate = parseFloat(e.target.value); kset('rate', S.rate); };
@@ -1477,14 +1489,17 @@ function checkSheet(w, c) {
     (sh, close) => {
       sh.addEventListener('click', e => { if (e.target.dataset && e.target.dataset.a) close(); });
       let items = [];
-      const card = (f, i) => `<div class="card">${f.quote ? `<div class="mut" style="font-style:italic">“${esc(f.quote.length > 110 ? f.quote.slice(0, 110) + '…' : f.quote)}”</div>` : ''}<div>${esc(f.msg)}</div>${f.hint ? `<div class="mut">Suggested: ${esc(f.hint)}</div>` : ''}<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">${f.quote ? `<button class="btn sm" data-sh="${i}">📍 Show</button><button class="btn sm primary" data-fx="${i}">🪄 Fix</button>` : ''}<button class="btn sm" data-ci="${i}">Save as idea</button></div></div>`;
+      const card = (f, i) => `<div class="card">${f.quote ? `<div class="mut" style="font-style:italic">“${esc(f.quote.length > 110 ? f.quote.slice(0, 110) + '…' : f.quote)}”</div>` : ''}<div>${esc(f.msg)}</div>${f.hint ? `<div class="mut">Suggested: ${esc(f.hint)}</div>` : ''}<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px">${f.quote ? `<button class="btn sm" data-sh="${i}">📍 Show</button><button class="btn sm primary" data-fx="${i}">🪄 ${f.asset ? 'Fix the story' : 'Fix'}</button>` : ''}${f.asset ? `<button class="btn sm" data-up="${i}">📝 Update the page</button><button class="btn sm" data-upc="${i}">📝 Page: from ch. ${f.asset.ch}</button>` : ''}<button class="btn sm" data-ci="${i}">Save as idea</button></div></div>`;
       const wire = () => {
         $$('[data-ci]', sh).forEach(b => b.onclick = async () => { await put('inbox', { id: uid(), text: 'Fix: ' + items[+b.dataset.ci].msg, created: now(), done: false, kind: 'idea', work_id: w.id }); b.disabled = true; toast('Saved to Ideas'); });
+        const upd = async (i, fromHere) => { const f = items[i], a = await get('assets', f.asset.id); if (!a) return; if (fromHere) { a.changes = (a.changes || []).filter(x => !(x.ch === f.asset.ch && x.field === f.asset.field)).concat({ id: uid(), ch: f.asset.ch, field: f.asset.field, value: f.asset.value }); } else { a.fields = a.fields || {}; a.fields[f.asset.field] = f.asset.value; if (a.gen) delete a.gen[f.asset.field]; } a.updated = now(); await put('assets', a); toast(fromHere ? 'Page changed from chapter ' + f.asset.ch : 'Page updated'); };
+        $$('[data-up]', sh).forEach(b => b.onclick = async () => { await upd(+b.dataset.up, false); b.disabled = true; });
+        $$('[data-upc]', sh).forEach(b => b.onclick = async () => { await upd(+b.dataset.upc, true); b.disabled = true; });
         $$('[data-sh]', sh).forEach(b => b.onclick = () => { const f = items[+b.dataset.sh]; close(); setTimeout(() => showHit(w, c, f), 250); });
         $$('[data-fx]', sh).forEach(b => b.onclick = () => { const f = items[+b.dataset.fx]; close(); setTimeout(() => startFix(w, c, f), 250); });
       };
       $('#ckg', sh).onclick = async () => {
-        const out = $('#cko', sh), loc = localChecks(c.text), sty = phraseChecks(c.text); items = loc.concat(sty);
+        const out = $('#cko', sh), loc = localChecks(c.text).concat(assetChecks(w, c, await all('assets'))), sty = phraseChecks(c.text); items = loc.concat(sty);
         out.innerHTML = (loc.length ? `<div class="mut">Found without the AI</div>` + loc.map((f, i) => card(f, i)).join('') : '') + (sty.length ? `<div class="mut" style="margin-top:10px">Phrases to vary (no AI needed)</div>` + sty.map((f, i) => card(f, loc.length + i)).join('') : ''); wire(); const box = document.createElement('div'); out.appendChild(box); const stop = working(box, 'Checking'); $('#ckg', sh).disabled = true;
         try {
           const ctx = await ctxFor(w, c, true), parts = checkChunks(c.text), found = []; let via = '';
@@ -1732,7 +1747,8 @@ function providerHint(e) {
 }
 
 /* ---------- update check */
-const APP_VERSION = '1.14.0';
+window.PocketTest = { buildCtx: (...x) => buildCtx(...x), assetChecks: (...x) => assetChecks(...x) };
+const APP_VERSION = '1.15.0';
 const vnum = v => String(v).split('.').map(n => parseInt(n, 10) || 0), newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function reloadFresh() { try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { } try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { } location.reload(); }
 function updateSheet() {

@@ -1,1 +1,1 @@
-{"version": "1.14.0", "notes": "Asset generator: make any asset or a linked bundle from one line, offline; 3 ideas, tone/genre dials, locked fields, section re-roll, auto markers, optional AI polish, make-asset from selected text."}
+{"version": "1.15.0", "notes": "Assets now feed the writer and the checker: full pages, links and flagged secrets; per-chapter changes; chapter check compares text with asset pages (Fix the story / Update the page)."}

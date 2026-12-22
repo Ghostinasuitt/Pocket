@@ -62,13 +62,31 @@
   const colorOf = a => a.color || PAL[[...String(a.name || a.id || '')].reduce((n, c) => n + c.charCodeAt(0), 0) % PAL.length];
   function progress(a, sec) { const fs = sec ? sec.f : allF(a); const n = fs.filter(f => f.kind !== 'color' && filled(a, f)).length, t = fs.filter(f => f.kind !== 'color').length; return { n, t, pct: t ? Math.round(100 * n / t) : 0 }; }
   function ring(p) { const c = 2 * Math.PI * 15; return `<svg width="38" height="38" viewBox="0 0 38 38" style="flex:none"><circle cx="19" cy="19" r="15" fill="none" stroke="var(--card2)" stroke-width="4"/><circle cx="19" cy="19" r="15" fill="none" stroke="var(--acc)" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(c * p / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 19 19)"/></svg>`; }
+
+  /* per-chapter changes: from chapter N on, a field has a different value */
+  function effective(a, idx) { const ch = (a.changes || []).filter(c => c.ch - 1 <= idx).sort((x, y) => x.ch - y.ch); if (!ch.length) return a; const e = Object.assign({}, a, { fields: Object.assign({}, a.fields) }); ch.forEach(c => { e.fields[c.field] = c.value; }); return e; }
+  const labelOf = (a, id) => { const f = allF(a).find(x => x.id === id); return f ? f.label : id; };
+  /* reverse flow: one compact fact line per asset for the writer and the checker; secret fields flagged, never to be stated outright */
+  function facts(a, assets, idx, cap) {
+    const e = effective(a, idx == null ? 1e9 : idx), nm = id => { const x = assets.find(q => q.id === id); return x ? x.name : null; }, parts = [], secret = [], covered = new Set();
+    secs(a).forEach(s => s.f.forEach(f => { if (f.kind === 'color') return; if (f.kind !== 'link') covered.add(f.id); let v = val(e, f); if (f.kind === 'link') { v = v.map(nm).filter(Boolean).join(', '); const old = String((e.fields || {})[f.id] || '').trim(); if (old) v = (v ? v + '; ' : '') + old; } else if (f.kind === 'temper') v = v.join('/'); else v = String(v).trim(); if (!v) return; (f.secret ? secret : parts).push(f.label + ': ' + v.replace(/\s+/g, ' ')); }));
+    Object.keys(e.fields || {}).forEach(k => { if (!covered.has(k) && !allF(a).some(f => f.id === k && f.kind === 'link') && String(e.fields[k] || '').trim()) parts.push(k + ': ' + String(e.fields[k]).replace(/\s+/g, ' ').trim()); });
+    (a.custom || []).forEach(c => { if (String(c.value || '').trim()) parts.push(c.label + ': ' + String(c.value).trim()); });
+    let t = `${a.name}${(a.aliases || []).length ? ' aka ' + a.aliases.slice(0, 3).join('/') : ''} (${a.type}): ${a.summary || ''} ${parts.join('; ')}`.trim(); if (cap && t.length > cap) t = t.slice(0, cap);
+    if (secret.length) t += ' | SECRET, never state outright, only hint, and never contradict: ' + secret.join('; ');
+    return t;
+  }
+  function changesHtml(a, open) {
+    const ch = (a.changes || []).slice().sort((x, y) => x.ch - y.ch);
+    return `<details class="gsec" data-s="changes" ${open && open.changes ? 'open' : ''}><summary style="display:flex;align-items:center;font-weight:700;padding:14px 0;border-bottom:1px solid var(--line);list-style:none"><span style="flex:1">Changes by chapter</span><span class="mut" style="font-weight:400;font-size:13px">${ch.length}</span></summary><div class="mut" style="margin:8px 0">For things that change in the story: a haircut, a new weapon, a new home. The writer and the checker use the value that applies to each chapter.</div>${ch.map(c => `<div class="row" style="align-items:center"><div style="flex:1">From chapter ${c.ch}: <b>${esc(labelOf(a, c.field))}</b> → ${esc(c.value)}</div><button class="chip" style="padding:4px 12px" data-chdel="${c.id}">remove</button></div>`).join('')}<div style="margin:10px 0 4px"><button class="chip" style="padding:6px 14px;font-size:14px" data-chadd="1">＋ add a change</button></div></details>`;
+  }
   function fieldHtml(a, f, assets) {
     const v = val(a, f), au = a.gen && (f.kind === 'link' ? a.gen['L:' + f.id] === JSON.stringify(v) && v.length : f.kind === 'mbti' ? a.gen.mbti === v && v : a.gen[f.id] != null && a.gen[f.id] === v), lab = `<label>${esc(f.label)}${au ? ' <span class="mut" style="font-weight:400">· auto</span>' : ''}${f.secret ? ' <span class="mut">· hidden from the “reveal” text</span>' : ''}</label>`;
     if (f.kind === 'text') return `${lab}<textarea data-f="${f.id}" style="min-height:58px">${esc(v)}</textarea>`;
     if (f.kind === 'mbti') return `${lab}<div class="row" id="gmb">${MB.map((p, i) => `<div style="display:flex;flex-direction:column;gap:6px">${p.map(ch => `<button class="chip ${String(v)[i] === ch ? 'on' : ''}" style="padding:8px 16px" data-mb="${i}${ch}">${ch}</button>`).join('')}</div>`).join('')}<div class="mut" style="align-self:center;font-size:20px;font-weight:700;margin-left:6px">${esc(String(v).padEnd(4, '·'))}</div></div>`;
     if (f.kind === 'temper') return `${lab}<div class="row" style="flex-wrap:wrap">${TEMPER.map(t => `<button class="chip ${v.includes(t) ? 'on' : ''}" style="padding:8px 14px" data-tm="${t}">${t}</button>`).join('')}</div>`;
     if (f.kind === 'color') return `${lab}<div class="row" style="flex-wrap:wrap;gap:10px">${PAL.map(c => `<button data-col="${c}" aria-label="${c}" style="width:34px;height:34px;border-radius:50%;border:3px solid ${colorOf(a) === c ? 'var(--ink)' : 'transparent'};background:${c};padding:0"></button>`).join('')}</div><div class="mut">Used for this character’s quote marks when they speak or think, and for their line on the Story map.</div>`;
-    if (f.kind === 'link') return `${lab}<div class="row" style="flex-wrap:wrap;gap:8px">${v.map(id => { const x = assets.find(q => q.id === id); return `<span class="chip on" style="padding:6px 12px;font-size:14px">${esc(x ? x.name : '(removed)')} <b data-unlink="${f.id}|${id}" style="margin-left:6px">×</b></span>`; }).join('')}${f.one && v.length ? '' : `<button class="chip" style="padding:6px 12px;font-size:14px" data-link="${f.id}">＋ link</button>`}</div>`;
+    if (f.kind === 'link') return `${lab}${String((a.fields || {})[f.id] || '').trim() ? `<div class="mut" style="font-size:13px">Earlier note: ${esc(a.fields[f.id])}</div>` : ''}<div class="row" style="flex-wrap:wrap;gap:8px">${v.map(id => { const x = assets.find(q => q.id === id); return `<span class="chip on" style="padding:6px 12px;font-size:14px">${esc(x ? x.name : '(removed)')} <b data-unlink="${f.id}|${id}" style="margin-left:6px">×</b></span>`; }).join('')}${f.one && v.length ? '' : `<button class="chip" style="padding:6px 12px;font-size:14px" data-link="${f.id}">＋ link</button>`}</div>`;
     return `${lab}<input type="text" data-f="${f.id}" value="${esc(v)}">`;
   }
   function html(a, assets, open) {
@@ -78,10 +96,12 @@
       + secs(a).map((s, si) => { const p = progress(a, s); return `<details class="gsec" data-s="${s.id}" ${open && open[s.id] === false ? '' : (open && open[s.id] ? 'open' : (si === 0 ? 'open' : ''))}><summary style="display:flex;align-items:center;font-weight:700;padding:14px 0;border-bottom:1px solid var(--line);list-style:none"><span style="flex:1">${s.title}</span><span class="mut" style="font-weight:400;font-size:13px">${p.n} of ${p.t}</span><button class="chip" data-rr="${s.id}" aria-label="Re-roll this section" style="padding:2px 10px;margin-left:10px;font-size:14px">↻</button></summary>
         ${s.f.map(f => fieldHtml(a, f, assets)).join('')}
         ${cus.filter(c => c.s === s.id).map(c => `<label>${esc(c.label)} <b class="mut" data-cdel="${c.id}">remove</b></label><input type="text" data-c="${c.id}" value="${esc(c.value)}">`).join('')}
-        <div style="margin:10px 0 4px"><button class="chip" style="padding:6px 14px;font-size:14px" data-cadd="${s.id}">＋ add field</button></div></details>`; }).join('');
+        <div style="margin:10px 0 4px"><button class="chip" style="padding:6px 14px;font-size:14px" data-cadd="${s.id}">＋ add field</button></div></details>`; }).join('') + changesHtml(a, open);
   }
   function bind(root, a, assets, o) {
     const redraw = () => o.redraw();
+    root.querySelectorAll('[data-chadd]').forEach(b => b.onclick = () => { o.collect(); o.addChange(); });
+    root.querySelectorAll('[data-chdel]').forEach(b => b.onclick = () => { o.collect(); a.changes = (a.changes || []).filter(c => c.id !== b.dataset.chdel); redraw(); });
     root.querySelectorAll('[data-rr]').forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); o.reroll(b.dataset.rr); });
     root.querySelectorAll('[data-mb]').forEach(b => b.onclick = () => { o.collect(); const i = +b.dataset.mb[0], ch = b.dataset.mb[1]; const s = (a.mbti || '').padEnd(4, ' ').split(''); s[i] = s[i] === ch ? ' ' : ch; a.mbti = s.join('').replace(/\s+$/, ''); redraw(); });
     root.querySelectorAll('[data-tm]').forEach(b => b.onclick = () => { o.collect(); const t = b.dataset.tm; a.temper = (a.temper || []).includes(t) ? a.temper.filter(x => x !== t) : (a.temper || []).concat(t).slice(-2); redraw(); });
@@ -117,5 +137,5 @@
     }));
     return out;
   }
-  window.PocketGuide = { has, SEC, PAL, html, bind, collect, openState, progress, colorOf, scan, allF, filled };
+  window.PocketGuide = { effective, facts, labelOf, has, SEC, PAL, html, bind, collect, openState, progress, colorOf, scan, allF, filled };
 })();
