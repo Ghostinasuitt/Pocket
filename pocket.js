@@ -524,7 +524,7 @@ async function vStories() {
 async function vWork(id) {
   const w = await get('works', id); if (!w) return pop(); setBar(w.title, true); S.cur = null;
   $('#view').innerHTML = w.chapters.map((c, i) => `<div class="lrow tap" data-c="${c.id}"><div class="num">${i + 1}</div><div class="meta"><div class="t">${esc(c.title)}</div><div class="m">${c.summary ? esc(c.summary) : words(c.text).toLocaleString() + ' words' + (c.text ? '' : ' · empty')}</div></div>${CHEV}</div>`).join('')
-    + `<div class="row"><button class="btn" id="addc">＋ Chapter</button><button class="btn" id="nud">💡 3 nudges</button><button class="btn" id="ren">Rename</button><button class="btn" id="sty">🎨 Style</button><button class="btn" id="bib">📝 Story notes</button><button class="btn" id="lst">📚 Learned style</button><button class="btn" id="wa">🧩 Assets</button><button class="btn" id="thr">🧵 Threads</button><button class="btn" id="otl">🗺️ Outline</button><button class="btn" id="ptr">🌳 Plot tree</button><button class="btn" id="bmk">🔖 Bookmarks</button><button class="btn" id="cvr">🖼️ Cover</button><button class="btn" id="rca">📝 Recap all</button><button class="btn" id="exp">⬇️ Export</button></div><p class="mut">“Nudges” are quick craft prompts that work offline. For ideas written by your laptop’s AI, use <b>Ask the laptop</b> in a chapter.</p>`;
+    + `<div class="row"><button class="btn" id="addc">＋ Chapter</button><button class="btn" id="nud">💡 3 nudges</button><button class="btn" id="ren">Rename</button><button class="btn" id="sty">🎨 Style</button><button class="btn" id="bib">📝 Story notes</button><button class="btn" id="lst">📚 Learned style</button><button class="btn" id="wa">🧩 Assets</button><button class="btn" id="thr">🧵 Threads</button><button class="btn" id="otl">🗺️ Outline</button><button class="btn" id="ptr">🌳 Plot tree</button><button class="btn" id="smp">🗺️ Story map</button><button class="btn" id="bmk">🔖 Bookmarks</button><button class="btn" id="cvr">🖼️ Cover</button><button class="btn" id="rca">📝 Recap all</button><button class="btn" id="exp">⬇️ Export</button></div><p class="mut">“Nudges” are quick craft prompts that work offline. For ideas written by your laptop’s AI, use <b>Ask the laptop</b> in a chapter.</p>`;
   $$('[data-c]').forEach(c => c.onclick = () => nav(() => vChapter(id, c.dataset.c)));
   $('#addc').onclick = async () => { w.chapters.push({ id: uid(), title: 'Chapter ' + (w.chapters.length + 1), beat: '', text: '', summary: '', status: 'outline', updated: now() }); await saveWork(w); vWork(id); };
   $('#ren').onclick = async () => { const t = await ask('Rename story', 'Title', w.title); if (t) { w.title = t.slice(0, 200); await saveWork(w); vWork(id); } };
@@ -533,7 +533,7 @@ async function vWork(id) {
   $('#lst').onclick = async () => { const st = await kget('styles', []);
     modal(`<h2>📚 Learned style</h2><p class="mut">${st.length ? 'Pick the style this story should follow.' : 'No styles yet. Add a book in More, then Style Lab.'}</p><div class="card tap" data-ls="">None${w.style_id ? '' : ' ✓'}</div>` + st.map(s => `<div class="card tap" data-ls="${s.id}"><h3>${esc(s.name)}${w.style_id === s.id ? ' ✓' : ''}</h3><div class="mut">${esc(s.guide.slice(0, 110))}…</div></div>`).join('') + '<button class="btn" data-a="x">Close</button>',
       (sh, close) => { sh.onclick = async e => { const c = e.target.closest('[data-ls]'); if (c) { w.style_id = c.dataset.ls || ''; await saveWork(w); close(); toast(w.style_id ? 'Style set' : 'Style cleared'); vWork(id); } else if (e.target.dataset.a) close(); }; }); };
-  $('#wa').onclick = () => assetsSheet(w); $('#thr').onclick = () => threadsSheet(w); $('#otl').onclick = () => outlineSheet(w); $('#ptr').onclick = () => nav(() => vPlot(w.id)); $('#bmk').onclick = () => bookmarksSheet(w);
+  $('#wa').onclick = () => assetsSheet(w); $('#thr').onclick = () => threadsSheet(w); $('#otl').onclick = () => outlineSheet(w); $('#ptr').onclick = () => nav(() => vPlot(w.id)); $('#smp').onclick = () => nav(() => vMap(w.id)); $('#bmk').onclick = () => bookmarksSheet(w);
   $('#cvr').onclick = () => coverSheet(w); $('#rca').onclick = () => recapAll(w); $('#exp').onclick = () => exportSheet(w);
   $('#bib').onclick = async () => { const t = await ask('Story notes', 'Who is in it, where it is set, what must stay true. The AI reads this every time.', w.bible || w.request || '', true); if (t) { w.bible = t.slice(0, 4000); await saveWork(w); toast('Saved'); } };
 }
@@ -765,10 +765,11 @@ async function vPlot(wid, tab) {
   } else {
     body = evs.map(e => `<div class="lrow tap" data-e="${e.id}"><div class="meta"><div class="t">Ch. ${e.ch} · ${esc(e.title)}</div><div class="m">${esc(kindLbl(e))}</div></div><div style="width:70px;height:6px;border-radius:4px;background:var(--card2)"><div style="height:6px;border-radius:4px;background:var(--acc);width:${(e.tension || 0) * 10}%"></div></div></div>`).join('') || '<p class="mut">Nothing yet.</p>';
   }
-  $('#view').innerHTML = head + `<div class="row" style="margin:0 0 8px"><button class="btn sm" id="peadd">＋ Event</button><button class="btn sm" id="prb">↻ Rebuild from chapters</button></div>` + body + '<p class="mut" style="font-size:13px">Built from your chapters on this phone. Anything you edit or add is kept when you rebuild.</p>';
+  $('#view').innerHTML = head + `<div class="row" style="margin:0 0 8px"><button class="btn sm" id="peadd">＋ Event</button><button class="btn sm" id="pmap">Story map</button><button class="btn sm" id="prb">↻ Rebuild from chapters</button></div>` + body + '<p class="mut" style="font-size:13px">Built from your chapters on this phone. Anything you edit or add is kept when you rebuild.</p>';
   $$('[data-pt]').forEach(b => b.onclick = () => vPlot(wid, b.dataset.pt)); $$('[data-hl]').forEach(b => b.onclick = () => { S.phl = S.phl === b.dataset.hl ? null : b.dataset.hl; vPlot(wid); });
   $$('[data-e]').forEach(r => r.onclick = () => eventSheet(w, pl.events.find(e => e.id === r.dataset.e), chars, persist, () => vPlot(wid)));
   $('#peadd').onclick = () => eventSheet(w, { id: uid(), ch: N, title: '', text: '', kind: 'event', who: [], tension: 5, manual: true, _new: true }, chars, persist, () => vPlot(wid));
+  $('#pmap').onclick = () => nav(() => vMap(wid));
   $('#prb').onclick = async () => { w.plot = PP.build(w, assets, mentions, w.plot); await persist(); toast('Rebuilt. Your edits were kept.'); vPlot(wid); };
   $$('[data-cp]').forEach(r => r.onclick = () => { const a = chars.find(x => x.id === r.dataset.cp), c0 = pl.cp[a.id] || {}; modal(`<h2>${esc(a.name)}</h2>${[['goal', 'Goal'], ['motive', 'Motive now'], ['knows', 'Knows'], ['doesnt', 'Doesn’t know'], ['unres', 'Unresolved']].map(([k, l]) => `<label>${l}</label><input type="text" data-k="${k}" value="${esc(c0[k] || '')}">`).join('')}<div class="row" style="margin-top:12px"><button class="btn primary" id="cps">Save</button><button class="btn" data-a="x">Cancel</button></div>`, (s, close) => { s.onclick = e => { if (e.target.dataset.a) close(); }; $('#cps', s).onclick = async () => { const o = {}; $$('[data-k]', s).forEach(i => { o[i.dataset.k] = i.value.trim(); }); pl.cp[a.id] = o; await persist(); close(); vPlot(wid); }; }); });
   $$('[data-tdone]').forEach(b => b.onclick = async () => { const t = pl.threads.find(x => x.id === b.dataset.tdone); t.done = t.done ? 0 : N; await persist(); vPlot(wid); });
@@ -780,6 +781,86 @@ async function vPlot(wid, tab) {
     const box = $('#pbo'); const st = working(box, 'Thinking up branches'); try { const sum = evs.slice(-12).map(e => `Ch ${e.ch} ${e.title}${e.text ? ': ' + e.text : ''}`).join('\n'), open = evs.filter(e => e.kind === 'conflict' && e.status !== 'resolved').map(e => e.title).join(', ');
       const d = await cloud({ prompt: `Here is how the story has gone so far:\n${sum}\nOpen conflicts: ${open || 'none'}.\nSuggest 3 different, surprising but fitting next story beats (what could happen next). One or two sentences each, numbered 1) 2) 3).`, context: await ctxFor(w, null, true), max_tokens: 500 }); st(); splitIdeas(d.text).slice(0, 3).forEach(x => pl.branches.push({ id: uid(), title: x.split(/[.!?]/)[0].slice(0, 70), text: x.slice(0, 400) })); await persist(); vPlot(wid); } catch (e) { st(); errBox(box, e); }
   };
+}
+async function vMap(wid) {
+  const w = await hydrate(await get('works', wid)); if (!w) return pop(); setBar('Story map', true);
+  const assets = await all('assets'), chars = assets.filter(a => a.type === 'character'), ps = charParts(assets), PP = PocketPlot, PM = PocketMap;
+  const mentions = (a, t) => { const re = mentionRe(a, ps); if (!re) return 0; re.lastIndex = 0; const m = String(t).match(re); return m ? m.length : 0; };
+  const persist = async () => { await (w.lib ? putLib(w) : saveWork(w, false)); };
+  if (!w.plot || !w.plot.built) { w.plot = PP.build(w, assets, mentions, w.plot); await persist(); }
+  const pl = w.plot, N = PM.NAMES.length, V = { style: Math.min(N - 1, Math.max(0, pl.mapStyle || 0)), k: 1, x: 0, y: 0, labels: true, hideWorld: false, lay: null };
+  const hlId = () => { const a = chars.find(x => x.id === S.phl); return a ? a.id : null; };
+  $('#view').innerHTML = `<div id="msw" style="touch-action:pan-y;user-select:none;display:flex;align-items:center;justify-content:center;gap:5px;padding:6px 0 8px"></div>
+    <div id="mhl" class="row" style="flex-wrap:wrap;gap:6px;margin:0 0 8px"></div>
+    <div id="mv" style="position:relative;height:calc(100vh - 430px);min-height:280px;border:1px solid var(--line);border-radius:16px;overflow:hidden;touch-action:none"><div id="mc" style="position:absolute;left:0;top:0;transform-origin:0 0"></div><svg id="mm" style="position:absolute;right:8px;bottom:8px;width:92px;border-radius:8px;background:rgba(255,255,255,.82);border:1px solid var(--line)"></svg></div>
+    <div class="row" style="gap:6px;margin:8px 0;flex-wrap:wrap"><button class="btn sm" id="mfit">Fit</button><button class="btn sm" id="mhere">Here</button><button class="btn sm" id="mfind">Find</button><button class="btn sm" id="mview">View</button><button class="btn sm" id="mexp">Export PNG</button></div>
+    <p class="mut" style="font-size:13px">Slide on the style name, or swipe with two fingers on the map, to change style. Pinch to zoom. Tap a dot to edit that event.</p><div style="height:90px"></div>`;
+  const mv = $('#mv'), mc = $('#mc'), mm = $('#mm');
+  const colorOf = a => PocketGuide.colorOf(a);
+  const apply = () => { mc.style.transform = `translate(${V.x}px,${V.y}px) scale(${V.k})`; minimap(); };
+  const clamp = () => { const L = V.lay, vw = mv.clientWidth, vh = mv.clientHeight, cw = L.w * V.k, ch = L.h * V.k; V.x = cw <= vw ? (vw - cw) / 2 : Math.min(40, Math.max(vw - cw - 40, V.x)); V.y = ch <= vh ? (vh - ch) / 2 : Math.min(40, Math.max(vh - ch - 40, V.y)); };
+  const zoomAt = (px, py, nk) => { nk = Math.min(3, Math.max(.2, nk)); V.x = px - (px - V.x) * nk / V.k; V.y = py - (py - V.y) * nk / V.k; V.k = nk; clamp(); apply(); };
+  const centre = (nx, ny) => { V.x = mv.clientWidth / 2 - nx * V.k; V.y = mv.clientHeight / 2 - ny * V.k; clamp(); apply(); };
+  const fit = () => { const L = V.lay; V.k = Math.min(3, Math.max(.2, Math.min(mv.clientWidth / L.w, mv.clientHeight / L.h) * .96)); V.x = V.y = 0; clamp(); apply(); };
+  const latest = () => { const L = V.lay; if (!L.nodes.length) return null; const eid = pl.events.slice().sort((a, b) => b.ch - a.ch).map(e => e.id).find(id => L.nodes.some(n => n.id === id)); return L.nodes.filter(n => n.id === eid)[0]; };
+  const here = () => { const n = latest(); if (!n) return fit(); V.k = Math.max(V.k, .8); centre(n.x, n.y); };
+  function minimap() {
+    const L = V.lay, vw = mv.clientWidth, vh = mv.clientHeight; if (!L) return; const sc = 92 / L.w, H = Math.max(30, Math.round(L.h * sc));
+    mm.setAttribute('viewBox', `0 0 ${L.w} ${L.h}`); mm.style.height = H + 'px'; mm.style.display = L.empty ? 'none' : 'block';
+    mm.innerHTML = L.nodes.map(n => `<circle cx="${n.x.toFixed(0)}" cy="${n.y.toFixed(0)}" r="${Math.max(6, L.w / 70)}" fill="${n.color}"/>`).join('') + `<rect x="${(-V.x / V.k).toFixed(0)}" y="${(-V.y / V.k).toFixed(0)}" width="${(vw / V.k).toFixed(0)}" height="${(vh / V.k).toFixed(0)}" fill="rgba(217,80,42,.1)" stroke="#d9502a" stroke-width="${Math.max(2, L.w / 150)}"/>`;
+  }
+  function draw(refit) {
+    V.lay = PM.layout(V.style, pl.events, chars, colorOf, { hl: hlId(), labels: V.labels, hideWorld: V.hideWorld }); const L = V.lay;
+    mv.style.background = L.bgc && !L.dark ? L.bg : L.bg; mc.style.width = L.w + 'px'; mc.style.height = L.h + 'px';
+    mc.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" id="msvg" width="${L.w}" height="${L.h}" viewBox="0 0 ${L.w} ${L.h}" font-family="-apple-system,system-ui,sans-serif">${L.empty ? `<text x="${L.w / 2}" y="${L.h / 2}" text-anchor="middle" font-size="15" fill="#9a9288">No events yet. Write chapters or add events in the Plot tree.</text>` : L.svg}</svg>`;
+    if (refit) { fit(); if (V.k < .6 && !L.empty) here(); } else { clamp(); apply(); }
+    chips(); head();
+  }
+  function chips() {
+    const cnt = {}; pl.events.forEach(e => e.who.forEach(id => { cnt[id] = (cnt[id] || 0) + 1; }));
+    const ids = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]).slice(0, 6).filter(id => chars.some(a => a.id === id)), hl = hlId();
+    $('#mhl').innerHTML = ids.map(id => { const a = chars.find(x => x.id === id), c = colorOf(a); return `<button class="chip" data-mh="${id}" style="padding:5px 12px;font-size:14px;${hl === id ? `background:${c};color:#fff;border-color:${c}` : `border-color:${c};color:${c}`}">${esc(a.name.split(' ')[0])}</button>`; }).join('') + (ids.length ? '<span class="mut" style="font-size:13px;align-self:center">tap a name to follow one thread</span>' : '');
+    $$('[data-mh]').forEach(b => b.onclick = () => { S.phl = S.phl === b.dataset.mh ? null : b.dataset.mh; draw(false); });
+  }
+  function head() {
+    const dot = i => `<span data-s="${i}" style="padding:8px 1px;cursor:pointer"><i style="display:block;width:6px;height:6px;border-radius:50%;background:#c9c2b8"></i></span>`;
+    let l = '', r = ''; for (let i = 0; i < V.style; i++) l += dot(i); for (let i = V.style + 1; i < N; i++) r += dot(i);
+    $('#msw').innerHTML = `${l}<b style="font-size:20px;margin:0 6px;min-width:70px;text-align:center">${PM.NAMES[V.style]}</b>${r}`;
+    $$('#msw [data-s]').forEach(d => d.onclick = () => setStyle(+d.dataset.s));
+  }
+  async function setStyle(i) { i = Math.min(N - 1, Math.max(0, i)); if (i === V.style) return; V.style = i; pl.mapStyle = i; draw(true); try { await persist(); } catch (e) { } }
+  /* one-finger slide on the style name */
+  { const sw = $('#msw'); let x0 = null; sw.onpointerdown = e => { x0 = e.clientX; }; sw.onpointerup = sw.onpointercancel = e => { if (x0 == null) return; const dx = e.clientX - x0; x0 = null; if (Math.abs(dx) > 28) setStyle(V.style + (dx < 0 ? 1 : -1)); }; }
+  /* gestures on the map */
+  const P = new Map(); let g = null;
+  const ctr = () => { const a = [...P.values()]; return { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2, d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) }; };
+  mv.onpointerdown = e => { if (e.target.closest('#mm')) return; mv.setPointerCapture(e.pointerId); const r = mv.getBoundingClientRect(); P.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top }); if (P.size === 1) g = { t: 'one', sx: e.clientX, sy: e.clientY, moved: 0, ox: V.x, oy: V.y }; else if (P.size === 2) { const c = ctr(); g = { t: 'two', c0: c, k0: V.k, x0: V.x, y0: V.y, swiped: false, pinch: false }; } };
+  mv.onpointermove = e => { if (!P.has(e.pointerId) || !g) return; const r = mv.getBoundingClientRect(); P.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+    if (g.t === 'one' && P.size === 1) { const dx = e.clientX - g.sx, dy = e.clientY - g.sy; g.moved = Math.max(g.moved, Math.hypot(dx, dy)); if (g.moved > 6) { V.x = g.ox + dx; V.y = g.oy + dy; clamp(); apply(); } }
+    else if (g.t === 'two' && P.size === 2) { const c = ctr(), ratio = c.d / g.c0.d, dx = c.x - g.c0.x, dy = c.y - g.c0.y;
+      if (!g.pinch && !g.swiped && Math.abs(ratio - 1) < .2 && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) { g.swiped = true; setStyle(V.style + (dx < 0 ? 1 : -1)); }
+      else if (!g.swiped && (g.pinch || Math.abs(ratio - 1) >= .2)) { g.pinch = true; const nk = Math.min(3, Math.max(.2, g.k0 * ratio)); V.x = c.x - (g.c0.x - g.x0) * nk / g.k0; V.y = c.y - (g.c0.y - g.y0) * nk / g.k0; V.k = nk; clamp(); apply(); } } };
+  const up = e => { const was = g; P.delete(e.pointerId); if (!was) return; if (was.t === 'one' && was.moved <= 6 && P.size === 0) tap(e); if (P.size === 0) g = null; else if (P.size === 1) { const p = [...P.values()][0]; const r = mv.getBoundingClientRect(); g = { t: 'one', sx: p.x + r.left, sy: p.y + r.top, moved: 99, ox: V.x, oy: V.y }; } };
+  mv.onpointerup = up; mv.onpointercancel = up;
+  mv.addEventListener('wheel', e => { e.preventDefault(); const r = mv.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, V.k * Math.exp(-e.deltaY * .0016)); }, { passive: false });
+  const done = () => { draw(false); };
+  function tap(e) {
+    const r = mv.getBoundingClientRect(), mx = (e.clientX - r.left - V.x) / V.k, my = (e.clientY - r.top - V.y) / V.k, reach = 26 / V.k; let best = null, bd = reach;
+    V.lay.nodes.forEach(n => { const d = Math.hypot(n.x - mx, n.y - my); if (d < bd) { bd = d; best = n; } });
+    if (best) eventSheet(w, pl.events.find(x => x.id === best.id), chars, persist, done);
+  }
+  mm.onpointerdown = e => { const r = mm.getBoundingClientRect(), L = V.lay; centre((e.clientX - r.left) / r.width * L.w, (e.clientY - r.top) / r.height * L.h); };
+  $('#mfit').onclick = fit; $('#mhere').onclick = here;
+  $('#mfind').onclick = async () => { const q = (await ask('Find an event', 'A word from its title or text')) || ''; if (!q.trim()) return; const t = q.trim().toLowerCase(), hit = pl.events.filter(e => (e.title + ' ' + (e.text || '')).toLowerCase().includes(t)); if (!hit.length) return toast('Nothing matches “' + q.trim() + '”.', true); const n = V.lay.nodes.find(n => n.id === hit[0].id); if (!n) return toast('That event is hidden by the View settings.', true); V.k = Math.max(V.k, 1); centre(n.x, n.y); toast(hit.length + ' match' + (hit.length > 1 ? 'es' : '') + (hit.length > 1 ? '. Showing the first.' : '.')); };
+  $('#mview').onclick = () => modal(`<h2>View</h2><label class="crow"><input type="checkbox" id="vl" ${V.labels ? 'checked' : ''}> Show event names</label><label class="crow"><input type="checkbox" id="vw" ${V.hideWorld ? 'checked' : ''}> Hide world reactions</label><div class="row" style="margin-top:14px"><button class="btn primary" id="vok">Done</button></div>`, (s, close) => { $('#vok', s).onclick = () => { V.labels = $('#vl', s).checked; V.hideWorld = $('#vw', s).checked; close(); draw(false); }; });
+  $('#mexp').onclick = async () => {
+    const L = V.lay; if (L.empty) return toast('Nothing to export yet.', true); try {
+      const sc = Math.min(2, 4000 / Math.max(L.w, L.h)), svg = $('#msvg').outerHTML.replace('<svg ', `<svg style="background:${L.dark ? '#0e1128' : (L.bgc || '#faf8f4')}" `), url = URL.createObjectURL(new Blob([svg.replace(/^<svg /, '<svg ')], { type: 'image/svg+xml' })), im = new Image();
+      await new Promise((ok, no) => { im.onload = ok; im.onerror = no; im.src = url; }); const cv = document.createElement('canvas'); cv.width = Math.round(L.w * sc); cv.height = Math.round(L.h * sc); const cx = cv.getContext('2d'); cx.fillStyle = L.dark ? '#0e1128' : (L.bgc || '#faf8f4'); cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url);
+      const blob = await new Promise(ok => cv.toBlob(ok, 'image/png')); if (!blob) throw new Error('x'); const r = await deliver(blob, (w.title || 'story').replace(/[^\w\- ]+/g, '').trim() + ' map ' + PM.NAMES[V.style] + '.png', 'image/png'); if (r !== 'cancel') toast(r === 'shared' ? 'Shared.' : 'Saved as an image.');
+    } catch (e) { toast('Couldn’t make the image on this device.', true); }
+  };
+  draw(true);
 }
 function eventSheet(w, e, chars, persist, done) {
   if (!e) return; const K = PocketPlot.KINDS, f = (k, l, area) => area ? `<label>${l}</label><textarea data-k="${k}" style="min-height:54px">${esc(e[k] || '')}</textarea>` : `<label>${l}</label><input type="text" data-k="${k}" value="${esc(e[k] || '')}">`;
@@ -1100,7 +1181,7 @@ function renderResult(r) {
 /* ---------- settings */
 async function vSettings() {
   setBar('More'); const wk = (await all('works')).filter(w => !w.lib); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {}), sm = await kget('startmode', 'resume');
-  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.16.0</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.17.0</span><button class="btn light sm" id="gosync">Sync</button></div></div>
     <div class="sec">Reading</div>
     <div class="mrow tap" id="rst"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reading stats</span>${CHEV}</div>
     <div class="sec">Writing</div>
@@ -1119,7 +1200,7 @@ async function vSettings() {
     <div class="card"><h3>Install on your home screen</h3><p class="mut">iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome menu → <b>Install app</b>. After that it opens like a normal app, with no internet needed.</p><button class="btn" id="pst">Ask the phone to keep my data safe</button><div class="mut" id="pstn"></div></div>
     <div class="card"><h3>Safety copies</h3><p class="mut">A copy is made automatically before each sync (last 3 are kept).</p>${bs.map(b => `<div class="row sp"><span class="mut">${new Date(b.at * 1000).toLocaleString()} · ${esc(b.reason)}</span><button class="btn sm" data-rs="${b.id}">Restore</button></div>`).join('') || '<span class="mut">None yet.</span>'}<button class="btn" id="bk" style="margin-top:8px">Make a copy now</button></div>
     <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><div class="row" style="margin-top:8px"><button class="btn" id="cs">Save</button><button class="btn" id="ctest">🩺 Test my AI providers</button></div></div>
-    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.16.0. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
+    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.17.0. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
   $('#nvm').onchange = async e => { NAV.mode = e.target.value; NAV.open = false; await kset('navmode', NAV.mode); navApply(); }; $('#pal').onclick = paletteSheet; $('#pets').onclick = petSheet; $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#srch').onclick = searchSheet; $('#bku').onclick = backupSheet;
   $('#gosync').onclick = () => show('sync'); $('#rst').onclick = () => nav(vStats); $('#smd').onchange = e => kset('startmode', e.target.value);
   $('#th').onchange = async e => { await kset('theme', e.target.value); applyTheme(e.target.value); }; $('#rt').onchange = e => { S.rate = parseFloat(e.target.value); kset('rate', S.rate); };
@@ -1813,7 +1894,7 @@ function providerHint(e) {
 
 /* ---------- update check */
 window.PocketTest = { buildCtx: (...x) => buildCtx(...x), assetChecks: (...x) => assetChecks(...x) };
-const APP_VERSION = '1.16.0';
+const APP_VERSION = '1.17.0';
 const vnum = v => String(v).split('.').map(n => parseInt(n, 10) || 0), newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function reloadFresh() { try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { } try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { } location.reload(); }
 function updateSheet() {
