@@ -1,1 +1,1 @@
-{"version": "1.15.0", "notes": "Assets now feed the writer and the checker: full pages, links and flagged secrets; per-chapter changes; chapter check compares text with asset pages (Fix the story / Update the page)."}
+{"version": "1.16.0", "notes": "Plot tree: builds itself from chapters (events, meetings, conflicts, tension curve), follow one character, character progress, threads, timeline, what-if branches, fully editable."}
