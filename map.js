@@ -62,6 +62,7 @@
     s += `<circle cx="${cx}" cy="${cy}" r="9" fill="#161412"/><text x="${cx}" y="${cy + 26}" font-size="11" fill="#9a9288" text-anchor="middle">Start</text>`;
     return { w: W, h: H, bg: '#faf8f4', svg: s, nodes: nodes };
   }
-  function layout(style, events, chars, colorOf, o) { o = o || {}; const P = prep(events, chars, colorOf, o); if (!P.items.length) return { w: 400, h: 300, bg: '#faf8f4', svg: '', nodes: [], empty: true }; return [() => lanesLike(P, o, false), () => lanesLike(P, o, true), () => tree(P, o), () => stars(P, o), () => radial(P, o)][style]() ; }
+  const lift = h => { h = String(h); if (h[0] !== '#' || h.length !== 7) return h; const n = parseInt(h.slice(1), 16), f = v => Math.round(v + (255 - v) * .5).toString(16).padStart(2, '0'); return '#' + f(n >> 16) + f((n >> 8) & 255) + f(n & 255); };
+  function layout(style, events, chars, colorOf, o) { o = o || {}; if (style === 3) { const c0 = colorOf; colorOf = a => lift(c0(a)); } const P = prep(events, chars, colorOf, o); if (!P.items.length) return { w: 400, h: 300, bg: '#faf8f4', svg: '', nodes: [], empty: true }; return [() => lanesLike(P, o, false), () => lanesLike(P, o, true), () => tree(P, o), () => stars(P, o), () => radial(P, o)][style]() ; }
   window.PocketMap = { NAMES, layout };
 })();

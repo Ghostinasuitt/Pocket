@@ -674,7 +674,7 @@ function guideBind(a, id, draw, collect) {
 
   if ($('#ggen')) $('#ggen').onclick = async () => {
     collect(); const pf = Object.assign({ genre: 'fantasy', tone: 'neutral', detail: 'full', ac: true }, await kget('genprefs', {})), g = PocketGen.G({ type: a.type, name: a.name.trim(), genre: pf.genre, tone: pf.tone, detail: pf.detail, anticliche: pf.ac, prompt: a.summary || '', assets: S.allA.filter(x => x.id !== a.id), selfId: a.id, seed: Date.now() });
-    const n = PocketGen.applyTo(a, g, { usedColors: S.allA.filter(x => x.type === 'character' && x.color && x.id !== a.id).map(x => x.color), pal: PocketGuide.PAL }); const bad = PocketGen.coherence(a, S.allA);
+    const n = PocketGen.applyTo(a, g, { usedColors: S.allA.filter(x => x.type === 'character' && x.color && x.id !== a.id).map(x => PocketGuide.norm(x.color)), pal: PocketGuide.PAL }); const bad = PocketGen.coherence(a, S.allA);
     toast(n ? 'Filled ' + n + ' empty field' + (n > 1 ? 's' : '') + ' (yours were kept)' + (bad.length ? '. ' + bad.length + ' thing to check' : '') : 'Nothing empty to fill.'); redraw();
   };
   if ($('#gpol')) $('#gpol').onclick = async () => {
@@ -1181,7 +1181,7 @@ function renderResult(r) {
 /* ---------- settings */
 async function vSettings() {
   setBar('More'); const wk = (await all('works')).filter(w => !w.lib); const bs = (await all('backups')).sort((x, y) => y.at - x.at); const th = await kget('theme', 'auto'), cl = await kget('cloud', {}), sm = await kget('startmode', 'resume');
-  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.17.0</span><button class="btn light sm" id="gosync">Sync</button></div></div>
+  $('#view').innerHTML = `<div class="card prof"><div class="row"><div class="av">${BOOK}</div><div class="meta"><div class="t">Storyteller Pocket</div><div class="m">${wk.length} stor${wk.length === 1 ? 'y' : 'ies'} · ${wk.reduce((n, x) => n + words(x.chapters.map(c => c.text).join(' ')), 0).toLocaleString()} words</div></div></div><div class="row sp" style="margin-top:18px"><span class="mut">Version 1.18.0</span><button class="btn light sm" id="gosync">Sync</button></div></div>
     <div class="sec">Reading</div>
     <div class="mrow tap" id="rst"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Reading stats</span>${CHEV}</div>
     <div class="sec">Writing</div>
@@ -1200,7 +1200,7 @@ async function vSettings() {
     <div class="card"><h3>Install on your home screen</h3><p class="mut">iPhone: Safari → Share → <b>Add to Home Screen</b>. Android: Chrome menu → <b>Install app</b>. After that it opens like a normal app, with no internet needed.</p><button class="btn" id="pst">Ask the phone to keep my data safe</button><div class="mut" id="pstn"></div></div>
     <div class="card"><h3>Safety copies</h3><p class="mut">A copy is made automatically before each sync (last 3 are kept).</p>${bs.map(b => `<div class="row sp"><span class="mut">${new Date(b.at * 1000).toLocaleString()} · ${esc(b.reason)}</span><button class="btn sm" data-rs="${b.id}">Restore</button></div>`).join('') || '<span class="mut">None yet.</span>'}<button class="btn" id="bk" style="margin-top:8px">Make a copy now</button></div>
     <div class="card"><h3>Cloud brain (optional)</h3><p class="mut">Off by default. If you have a Storyteller Cloud account, requests can run there when your laptop is off. <b>That sends the text of the request (for ideas, the chapter’s recent text) to that server.</b> Nothing is sent unless you press the button on the Sync page.</p><label>Server address (https)</label><input type="text" id="cu" value="${esc(cl.url || '')}" placeholder="https://…"><label>Access token</label><input type="password" id="ct" value="${esc(cl.token || '')}" autocomplete="off"><div class="row" style="margin-top:8px"><button class="btn" id="cs">Save</button><button class="btn" id="ctest">🩺 Test my AI providers</button></div></div>
-    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.17.0. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
+    <div class="card"><h3>About</h3><p class="mut">Storyteller Pocket v1.18.0. Your stories live only in this browser on this phone. No account, no tracking. It only goes online if you set up the Cloud brain. Clearing site data erases it, so sync regularly.<br><br>AI writing happens on your laptop. This app can queue requests for it, which run at your next sync.</p></div>`;
   $('#nvm').onchange = async e => { NAV.mode = e.target.value; NAV.open = false; await kset('navmode', NAV.mode); navApply(); }; $('#pal').onclick = paletteSheet; $('#pets').onclick = petSheet; $('#lab').onclick = () => nav(vLab); $('#gl').onclick = goalSheet; $('#tx').onclick = () => prefSheet({ reader: true }); $('#vc').onclick = voiceSheet; $('#upd').onclick = updateSheet; $('#srch').onclick = searchSheet; $('#bku').onclick = backupSheet;
   $('#gosync').onclick = () => show('sync'); $('#rst').onclick = () => nav(vStats); $('#smd').onchange = e => kset('startmode', e.target.value);
   $('#th').onchange = async e => { await kset('theme', e.target.value); applyTheme(e.target.value); }; $('#rt').onchange = e => { S.rate = parseFloat(e.target.value); kset('rate', S.rate); };
@@ -1367,17 +1367,43 @@ async function defineWord(word) {
       .catch(() => { $('#df', sh).textContent = 'No definition found, or you are offline. Only this one word is sent when you look it up.'; });
   });
 }
+
+/* ---------- quote-mark colours: a character's quote marks take their colour, only when the speaker is clear from the text */
+const THINKV = /\b(?:thought|wondered|mused|realized|realised|reflected|considered|told (?:herself|himself|themself|themselves))\b/i;
+async function tintCast(w) {
+  const list = await all('assets'), ps = charParts(list), ids = new Set(w.links || []);
+  S.tint = list.filter(a => a.type === 'character').map(a => ({ id: a.id, color: PocketGuide.colorOf(a), re: mentionRe(a, ps), linked: ids.has(a.id) })).filter(c => c.re && (c.linked || usageFor(list.find(a => a.id === c.id), [w], ps).length));
+}
+const lift = h => { const n = parseInt(h.slice(1), 16), f = v => Math.round(v + (255 - v) * .55).toString(16).padStart(2, '0'); return '#' + f(n >> 16) + f((n >> 8) & 255) + f(n & 255); };
+function tintWho(win) {
+  if (!S.tint || !S.tint.length || !(SAYV.test(win) || THINKV.test(win))) return null; const hit = new Set();
+  S.tint.forEach(c => { c.re.lastIndex = 0; if (c.re.test(win)) hit.add(c); });
+  return hit.size === 1 ? [...hit][0] : null;
+}
+function tintPara(p) {
+  const T = String(p), re = /[“"][^”"]{1,900}[”"]/g, ms = []; let m; while ((m = re.exec(T))) ms.push({ a: m.index, b: m.index + m[0].length });
+  if (!ms.length || !S.tint || !S.tint.length) return esc(T);
+  let out = '', last = 0;
+  ms.forEach((q, i) => {
+    const after = T.slice(q.b, i + 1 < ms.length ? ms[i + 1].a : T.length).slice(0, 90).split(/[.!?\n]/)[0], before = T.slice(i ? ms[i - 1].b : 0, q.a).slice(-90).split(/[.!?]\s+/).pop();
+    const c = tintWho(after) || tintWho(before), cc = c ? (S.tintDark ? lift(c.color) : c.color) : ''; out += esc(T.slice(last, q.a));
+    const o = T.charAt(q.a), cl = T.charAt(q.b - 1), body = esc(T.slice(q.a + 1, q.b - 1));
+    out += c ? `<span class="qm" style="color:${cc}">${esc(o)}</span>${body}<span class="qm" style="color:${cc}">${esc(cl)}</span>` : esc(o) + body + esc(cl); last = q.b;
+  });
+  return out + esc(T.slice(last));
+}
+const tintText = t => String(t || '').split(/\n+/).map(p => '<p>' + tintPara(p) + '</p>').join('');
 /* ---------- reading mode */
 function openReader(w, startIdx, startRatio) {
   S.rcur = { w: w.id, c: (w.chapters[startIdx] || {}).id }; S.rdOpen = () => { const b = $('#rx'); if (b) b.click(); };
-  castFor(w).then(x => { S.cast = x; });
+  castFor(w).then(x => { S.cast = x; }); const tintDone = tintCast(w).catch(() => { S.tint = []; });
   let idx = startIdx, page = 0, pages = 1, W = 0, playing = false, raf = 0, lastT = 0, acc = 0, sx = 0, sy = 0, swiped = false, svt = 0, cur = startRatio || 0, rz = 0, act = Date.now(), rdSec = 0, rdW = 0, lastR = null, lastTop = 0, fin = false, statT = 0, selT = 0;
   const el = document.createElement('div'); el.id = 'reader'; document.body.appendChild(el);
   let rb = null, pgs = null; const ch = () => w.chapters[idx], paged = () => P.mode === 'swipe' || P.mode === 'tap';
   const ratio = () => { if (!rb) return cur; if (paged()) return pages > 1 ? page / (pages - 1) : 0; const a = pgs.querySelector('.read[data-ci="' + idx + '"]'); if (!a) return 0; const top = a.getBoundingClientRect().top - rb.getBoundingClientRect().top, m = a.offsetHeight - rb.clientHeight; return m > 0 ? Math.max(0, Math.min(1, -top / m)) : (rb.scrollTop + rb.clientHeight >= rb.scrollHeight - 2 && hi >= w.chapters.length - 1 ? 1 : 0); };
   /* continuous scroll: neighbouring chapters are attached as you near either end, so the book reads like one long page */
   let lo = startIdx, hi = startIdx;
-  const artEl = i => { const c = w.chapters[i]; return '<article class="read" data-ci="' + i + '">' + (c.text ? c.text.split(/\n+/).map(p => '<p>' + esc(p) + '</p>').join('') : '<p class="mut">This chapter is empty.</p>') + '</article>'; };
+  const artEl = i => { const c = w.chapters[i]; return '<article class="read" data-ci="' + i + '">' + (c.text ? tintText(c.text) : '<p class="mut">This chapter is empty.</p>') + '</article>'; };
   const divEl = i => '<div class="chdiv"><span>' + esc(w.chapters[i].title) + '</span></div>';
   const mk = a => { const i = +a.dataset.ci, id = w.chapters[i].id; (w.marks || []).filter(m => m.c === id && m.kind === 'highlight').forEach(m => { try { hlQuote(a, m.quote, 'hlt', false); } catch (e) { } }); };
   const endNote = () => { const t = $('#rtail', el); if (t) t.innerHTML = hi >= w.chapters.length - 1 ? '<div class="rdend">The end</div>' : ''; };
@@ -1414,8 +1440,8 @@ function openReader(w, startIdx, startRatio) {
   }
   function render(r) {
     stopAuto(); const c = ch();
-    el.className = 'rd rd-' + P.rtheme + ' m-' + P.mode;
-    lo = idx; hi = idx; const paras = c.text ? c.text.split(/\n+/).map(p => '<p>' + esc(p) + '</p>').join('') : '<p class="mut">This chapter is empty.</p>';
+    el.className = 'rd rd-' + P.rtheme + ' m-' + P.mode; S.tintDark = (m => m ? (.2126 * m[0] + .7152 * m[1] + .0722 * m[2]) / 255 < .4 : false)((getComputedStyle(el).backgroundColor.match(/\d+/g) || []).map(Number));
+    lo = idx; hi = idx; const paras = c.text ? tintText(c.text) : '<p class="mut">This chapter is empty.</p>';
     el.innerHTML = `<header class="rdbar"><button class="ib" id="rx" aria-label="Close reader"><svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="rdt"><b>${esc(w.title)}</b><span>${esc(c.title)}</span></div><button class="ib aa" id="ra" aria-label="Reading options">Aa</button></header>
       <div class="rq" id="rq" hidden><div class="rqr"><small>A</small><input type="range" id="rqs" min="14" max="32" step="1" value="${S.size}"><big>A</big></div><div class="rqr"><span>🔅</span><input type="range" id="rqb" min="35" max="110" step="1" value="${Math.round((P.br || 1) * 100)}"><span>🔆</span></div><div class="rqr rqc">${RTHEMES.map(t => `<button class="chip ${P.rtheme === t[0] ? 'on' : ''}" data-rqt="${t[0]}">${t[1]}</button>`).join('')}</div><button class="btn sm" id="rqm" style="width:100%">More reading options…</button></div><div class="rthin"><i id="rbi2"></i></div>
       <div class="rdbody" id="rb"><div class="pgs" id="pgs"><article class="read" data-ci="${idx}">${paras}</article>${paged() ? '' : `<div id="rtail"></div><div class="rdnav" hidden><button class="btn" id="cp" ${idx ? '' : 'disabled'}>‹ Previous</button><span class="mut">Chapter ${idx + 1} of ${w.chapters.length}</span><button class="btn primary" id="cn" ${idx < w.chapters.length - 1 ? '' : 'disabled'}>Next ›</button></div>`}</div></div>
@@ -1465,7 +1491,7 @@ function openReader(w, startIdx, startRatio) {
     $('#rs4', b).onclick = () => { try { navigator.clipboard.writeText(q); toast('Copied'); } catch (e) { } sel.removeAllRanges(); b.remove(); };
   }, 260); };
   document.addEventListener('selectionchange', selFn);
-  render(startRatio || 0);
+  tintDone.then(() => { if (el.isConnected) render(startRatio || 0); });
   return { close };
 }
 
@@ -1567,7 +1593,7 @@ function findQuote(text, quote, last) {
   if (k < 0) return null; return { s: T.map[k], e: T.map[Math.min(T.map.length - 1, k + len - 1)] + 1 };
 }
 function hlQuote(root, quote, cls, scroll) {
-  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes = []; let full = ''; while (w.nextNode()) { nodes.push({ n: w.currentNode, at: full.length }); full += w.currentNode.nodeValue + '\n'; }
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), nodes = []; let full = ''; while (w.nextNode()) { const cn = w.currentNode, pp = cn.parentNode && cn.parentNode.closest ? cn.parentNode.closest('p') : null; nodes.push({ n: cn, at: full.length }); full += cn.nodeValue; const nx = w.nextNode(); if (nx) { w.previousNode(); const np = nx.parentNode && nx.parentNode.closest ? nx.parentNode.closest('p') : null; if (np !== pp) full += '\n'; } else full += '\n'; }
   const f = findQuote(full, quote); if (!f) return null; const segs = [];
   nodes.forEach(o => { const a = Math.max(f.s, o.at), b = Math.min(f.e, o.at + o.n.nodeValue.length); if (b > a) segs.push({ n: o.n, a: a - o.at, b: b - o.at }); });
   let first = null; segs.reverse().forEach(s => { const r = document.createRange(); r.setStart(s.n, s.a); r.setEnd(s.n, s.b); const m = document.createElement('mark'); m.className = cls || 'hit'; r.surroundContents(m); first = m; });
@@ -1894,7 +1920,7 @@ function providerHint(e) {
 
 /* ---------- update check */
 window.PocketTest = { buildCtx: (...x) => buildCtx(...x), assetChecks: (...x) => assetChecks(...x) };
-const APP_VERSION = '1.17.0';
+const APP_VERSION = '1.18.0';
 const vnum = v => String(v).split('.').map(n => parseInt(n, 10) || 0), newer = (a, b) => { const x = vnum(a), y = vnum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
 async function reloadFresh() { try { const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } catch (e) { } try { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } catch (e) { } location.reload(); }
 function updateSheet() {

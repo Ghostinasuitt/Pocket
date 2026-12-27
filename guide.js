@@ -1,7 +1,7 @@
 /* Character guide (Pocket 1.12): sections, completeness, custom fields, links, offline scan. No network here. */
 (function () {
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const PAL = ['#d9502a', '#2f7fd1', '#8b3fb8', '#23764a', '#c9971c', '#d1478a', '#1f9aa8', '#7a5c4a', '#5b6bd6', '#6f8f2f'];
+  const PAL = ['#9b111e', '#0f4c9c', '#50207a', '#0b6b3a', '#b07d12', '#a3245f', '#0e6e78', '#5c3a21', '#2a3f8f', '#4f6b14'];
   const TEMPER = ['Sanguine', 'Choleric', 'Melancholic', 'Phlegmatic'];
   const MB = [['E', 'I'], ['S', 'N'], ['T', 'F'], ['J', 'P']];
   const L = (id, label, kind, extra) => Object.assign({ id, label, kind: kind || 'line' }, extra || {});
@@ -59,7 +59,8 @@
   const allF = a => secs(a).flatMap(s => s.f);
   const val = (a, f) => f.kind === 'link' ? ((a.links || {})[f.id] || []) : f.kind === 'mbti' ? (a.mbti || '') : f.kind === 'temper' ? (a.temper || []) : f.kind === 'color' ? (a.color || '') : ((a.fields || {})[f.id] || '');
   const filled = (a, f) => { const v = val(a, f); return Array.isArray(v) ? v.length > 0 : String(v).trim().length > 0 && !(f.kind === 'mbti' && String(v).length < 4); };
-  const colorOf = a => a.color || PAL[[...String(a.name || a.id || '')].reduce((n, c) => n + c.charCodeAt(0), 0) % PAL.length];
+  const OLDPAL = ['#d9502a', '#2f7fd1', '#8b3fb8', '#23764a', '#c9971c', '#d1478a', '#1f9aa8', '#7a5c4a', '#5b6bd6', '#6f8f2f'], norm = c => { const i = OLDPAL.indexOf(String(c || '').toLowerCase()); return i >= 0 ? PAL[i] : c; };
+  const colorOf = a => norm(a.color) || PAL[[...String(a.name || a.id || '')].reduce((n, c) => n + c.charCodeAt(0), 0) % PAL.length];
   function progress(a, sec) { const fs = sec ? sec.f : allF(a); const n = fs.filter(f => f.kind !== 'color' && filled(a, f)).length, t = fs.filter(f => f.kind !== 'color').length; return { n, t, pct: t ? Math.round(100 * n / t) : 0 }; }
   function ring(p) { const c = 2 * Math.PI * 15; return `<svg width="38" height="38" viewBox="0 0 38 38" style="flex:none"><circle cx="19" cy="19" r="15" fill="none" stroke="var(--card2)" stroke-width="4"/><circle cx="19" cy="19" r="15" fill="none" stroke="var(--acc)" stroke-width="4" stroke-linecap="round" stroke-dasharray="${(c * p / 100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 19 19)"/></svg>`; }
 
@@ -137,5 +138,5 @@
     }));
     return out;
   }
-  window.PocketGuide = { effective, facts, labelOf, has, SEC, PAL, html, bind, collect, openState, progress, colorOf, scan, allF, filled };
+  window.PocketGuide = { effective, facts, labelOf, has, SEC, PAL, norm, html, bind, collect, openState, progress, colorOf, scan, allF, filled };
 })();
