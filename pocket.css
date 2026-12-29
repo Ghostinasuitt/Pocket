@@ -229,3 +229,32 @@ html,body{overflow-x:hidden;max-width:100%}
 .rdnav[hidden]{display:none}
 .chdiv{display:flex;align-items:center;gap:12px;margin:38px 0 30px;opacity:.65;font:600 12.5px var(--sans);letter-spacing:.1em;text-transform:uppercase;text-align:center}.chdiv::before,.chdiv::after{content:"";flex:1;height:1px;background:currentColor;opacity:.35}
 .rdend{text-align:center;opacity:.55;font:600 13px var(--sans);letter-spacing:.12em;text-transform:uppercase;padding:34px 0 90px}
+
+/* asset cards with pictures (1.19) */
+.agrid{display:grid;grid-template-columns:1fr;gap:10px}.agrid.g{grid-template-columns:1fr 1fr}
+.acard{position:relative;border-radius:16px;overflow:hidden;background:var(--card);border:1px solid var(--line);min-height:84px;display:flex;align-items:flex-end;background-size:cover;background-repeat:no-repeat;cursor:pointer}
+.agrid.g .acard{min-height:150px}
+.acard.hasimg{border-color:transparent;color:#fff}
+.acard .scrim{position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,var(--dk,.5)) 0%,rgba(0,0,0,calc(var(--dk,.5)*.4)) 45%,rgba(0,0,0,0) 80%);pointer-events:none}
+.acard .ab{position:relative;padding:12px 14px;min-width:0;width:100%}
+.acard .ab .t{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acard .ab .ty{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;opacity:.75;margin-bottom:2px}
+.acard .ab .m{font-size:13px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acard .cam{position:absolute;top:8px;right:8px;width:34px;height:34px;border-radius:50%;border:0;background:rgba(0,0,0,.28);color:#fff;display:flex;align-items:center;justify-content:center;padding:0}
+.acard:not(.hasimg) .cam{background:transparent;color:var(--mut)}
+.acard .cam svg,.vtog svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.acard .ip{position:absolute;top:13px;right:48px;white-space:nowrap;font-size:12px;color:var(--mut);text-decoration:underline;background:none;border:0;padding:0}
+.vtog{display:flex;gap:2px;margin-left:auto}.vtog button{background:none;border:0;color:var(--mut);padding:6px;border-radius:8px}.vtog button.on{color:var(--ink);background:var(--card2)}
+.ahead{position:relative;height:200px;border-radius:18px;overflow:hidden;background-size:cover;background-repeat:no-repeat;margin-bottom:12px}
+.ahead .scrim{position:absolute;inset:0;background:linear-gradient(to top,rgba(0,0,0,var(--dk,.5)),rgba(0,0,0,0) 70%)}
+.ahead .ed{position:absolute;right:12px;bottom:10px;color:#fff;font-size:13px;text-decoration:underline;background:none;border:0}
+.plink{background:none;border:0;color:var(--mut);text-decoration:underline;font-size:14px;padding:8px 6px}
+.pfocus{position:relative;height:240px;border-radius:14px;background-size:cover;touch-action:none;cursor:grab;margin:8px 0}
+.pfocus i{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.4);pointer-events:none}
+
+/* story page tiles (1.21) */
+.wh{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);margin:20px 2px 8px;font-weight:600}
+.wgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.wt{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:9px;padding:14px 4px 12px;background:var(--card);border:0;border-radius:14px;color:var(--ink);font-size:12px;line-height:1.2;text-align:center;min-height:76px}
+.wt svg{width:23px;height:23px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+.wt:active{opacity:.6}

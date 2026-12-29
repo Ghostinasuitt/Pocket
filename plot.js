@@ -25,5 +25,31 @@
   }
   const tensionByCh = (plot, n) => { const a = []; for (let i = 1; i <= n; i++) { const e = (plot.events || []).filter(x => x.ch === i && x.tension); a.push(e.length ? Math.max.apply(null, e.map(x => x.tension)) : 0); } let last = 2; return a.map(v => { if (v) last = v; return v || last; }); };
   const act = (ch, n) => ch <= n / 3 ? 1 : ch <= 2 * n / 3 ? 2 : 3;
-  window.PocketPlot = { KINDS, build, tensionByCh, act };
+
+  /* outline + AI fill helpers (Pocket 1.21) */
+  const isMajor = e => e.major != null ? !!e.major : (['conflict', 'turn', 'resolution', 'payoff', 'meeting'].includes(e.kind) || (e.tension || 0) >= 7 || !!e.manual);
+  function fillPrompt(o) {
+    const names = o.chars.map(c => c.name).join(', ') || '(none listed)';
+    return `You are helping an author outline a story. Chapter ${o.ch} of "${o.title}". The author marked this as what happens: "${String(o.text || '').slice(0, 600)}"\n\nCHAPTER EXCERPT\n${String(o.excerpt || '').slice(0, 3200)}\n\nKNOWN CHARACTERS: ${names}\n${o.facts ? 'WHAT IS KNOWN ABOUT THEM\n' + o.facts + '\n' : ''}\nReply with ONE JSON object and nothing else. Keys: "title" (max 8 words), "kind" (one of intro, event, meeting, conflict, resolution, setup, payoff, turn), "who" (array of names from the known characters who are in this event), "tension" (number 1 to 10), "text" (2 to 3 sentences on what happens), "cause" (what led to it), "effect" (what it leads to), "stakes" (what could be won or lost), "world" (how the wider world reacts, or empty), "resolution" (one possible way it could resolve), "questions" (open questions it raises). Use only what the excerpt supports or clearly implies. Keep each value under 220 characters. Do not invent new named characters.`;
+  }
+  function parseFill(txt, chars) {
+    const m = String(txt || '').match(/\{[\s\S]*\}/); if (!m) return null; let j; try { j = JSON.parse(m[0]); } catch (e) { return null; } if (!j || typeof j !== 'object') return null;
+    const out = {}; ['title', 'text', 'cause', 'effect', 'stakes', 'world', 'resolution', 'questions'].forEach(k => { if (typeof j[k] === 'string' && j[k].trim()) out[k] = j[k].trim().slice(0, 260); });
+    if (KINDS[j.kind]) out.kind = j.kind; const t = Math.round(+j.tension); if (t >= 1 && t <= 10) out.tension = t;
+    if (Array.isArray(j.who)) out.who = chars.filter(c => j.who.some(n => String(n).toLowerCase() === c.name.toLowerCase() || String(n).toLowerCase() === c.name.split(' ')[0].toLowerCase())).map(c => c.id);
+    return Object.keys(out).length ? out : null;
+  }
+  function outline(w, plot, majorOnly) {
+    const chs = w.chapters || [], arcs = (plot.arcs || []).slice().sort((a, b) => a.from - b.from), out = [], taken = new Set();
+    const evs = n => (plot.events || []).filter(e => e.ch === n && (!majorOnly || isMajor(e)));
+    arcs.forEach(a => { const rows = []; for (let n = Math.max(1, a.from); n <= Math.min(chs.length, a.to); n++) { if (taken.has(n)) continue; taken.add(n); rows.push({ n: n, c: chs[n - 1], events: evs(n) }); } out.push({ arc: a, rows: rows }); });
+    const rest = []; for (let n = 1; n <= chs.length; n++) if (!taken.has(n)) rest.push({ n: n, c: chs[n - 1], events: evs(n) });
+    if (rest.length) out.push({ arc: null, rows: rest }); return out;
+  }
+  function outlineText(w, plot, chars, majorOnly) {
+    const nm = id => (chars.find(c => c.id === id) || {}).name || ''; let t = (w.title || 'Story') + ': outline\n';
+    outline(w, plot, majorOnly).forEach(g => { t += '\n' + (g.arc ? g.arc.name.toUpperCase() + ' (chapters ' + g.arc.from + '-' + g.arc.to + ')' : 'OTHER CHAPTERS') + '\n'; g.rows.forEach(r => { t += `  Chapter ${r.n}${r.c && r.c.title ? ': ' + r.c.title : ''}\n`; r.events.forEach(e => { t += `    - ${e.title}${e.who && e.who.length ? ' [' + e.who.map(nm).filter(Boolean).join(', ') + ']' : ''}${e.text ? ': ' + e.text : ''}\n`; }); }); });
+    return t;
+  }
+  window.PocketPlot = { KINDS, build, tensionByCh, act, isMajor, fillPrompt, parseFill, outline, outlineText };
 })();
